@@ -116,6 +116,7 @@ import com.example.ui.viewmodel.RoomSystemViewModel
 import com.example.ui.viewmodel.SocialAppViewModel
 import com.example.ui.viewmodel.StarFireViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -171,6 +172,12 @@ private fun StarFireAppRoot() {
         val appContext = context.applicationContext
         val result = withContext(Dispatchers.IO) {
             runCatching {
+                if (FirebaseApp.getApps(appContext).isEmpty()) {
+                    FirebaseApp.initializeApp(appContext)
+                }
+                check(FirebaseApp.getApps(appContext).isNotEmpty()) {
+                    "Firebase config (app/google-services.json) is missing in this APK. Build with google-services.json and debug.keystore.base64."
+                }
                 val auth = Firebase.auth
                 val dbId = appContext.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
