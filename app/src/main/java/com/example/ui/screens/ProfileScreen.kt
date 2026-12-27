@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,12 +64,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import com.example.R
 import com.example.ui.components.RoleIdentityBadgesRow
 import com.example.ui.components.RoleMedalArtwork
 import com.example.ui.components.RoleTagArtwork
 import com.example.ui.components.roleMedalDrawableRes
 import com.example.ui.components.roleTagDrawableRes
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -305,7 +309,16 @@ fun ProfileScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("Level $level Progress", fontSize = 11.sp, color = VipTextMuted, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_star_level),
+                                contentDescription = "Level",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Level $level Progress", fontSize = 11.sp, color = VipTextMuted, fontWeight = FontWeight.SemiBold)
+                        }
                         Text("${profile?.xp ?: 0L} / ${xpForNextLevel(level)} XP", fontSize = 11.sp, color = VipGoldBright, fontWeight = FontWeight.Bold)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -356,7 +369,7 @@ fun ProfileScreen(
                         modifier = Modifier.weight(1f).testTag("profile_family_card")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Groups, contentDescription = "Family", tint = VipGoldBright, modifier = Modifier.size(22.dp))
+                            Image(painter = painterResource(R.drawable.ic_star_family), contentDescription = "Family", contentScale = ContentScale.Fit, modifier = Modifier.size(28.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Family", style = MaterialTheme.typography.labelLarge, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
                         }
@@ -381,7 +394,7 @@ fun ProfileScreen(
                         modifier = Modifier.weight(1f).testTag("profile_cp_card")
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Favorite, contentDescription = "CP", tint = Color(0xFFFF4081), modifier = Modifier.size(22.dp))
+                            Image(painter = painterResource(R.drawable.ic_star_cp), contentDescription = "CP", contentScale = ContentScale.Fit, modifier = Modifier.size(28.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("CP Space", style = MaterialTheme.typography.labelLarge, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
                         }
@@ -407,68 +420,100 @@ fun ProfileScreen(
             item {
                 VipGoldCard(contentPadding = 14.dp, onClick = onOpenWallet, modifier = Modifier.testTag("profile_wallet_card")) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Column {
-                            Text("Royal Wallet", style = MaterialTheme.typography.labelLarge, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.MonetizationOn, contentDescription = null, tint = VipGoldBright, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(formatCompactNumber(profile?.coins ?: 0L), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Diamond, contentDescription = null, tint = Color(0xFF4FC3F7), modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(formatCompactNumber(profile?.diamonds ?: 0L), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_star_wallet),
+                                contentDescription = "Royal Wallet",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(38.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("Royal Wallet", style = MaterialTheme.typography.labelLarge, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Image(painter = painterResource(R.drawable.ic_star_coins), contentDescription = "Coins", contentScale = ContentScale.Fit, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(formatCompactNumber(profile?.coins ?: 0L), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Diamond, contentDescription = "Diamonds", tint = Color(0xFF4FC3F7), modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(formatCompactNumber(profile?.diamonds ?: 0L), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                    }
                                 }
                             }
                         }
-                        VipGoldButton(
-                            text = if (claimedToday) "Claimed ✓" else "+$dailyBonus",
-                            enabled = !claimedToday && !isBusy,
-                            testTag = "profile_daily_bonus_button",
-                            onClick = { onClaimDailyBonus { _, msg -> onShowMessage(msg) } }
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_star_task),
+                                contentDescription = "Daily Bonus Task",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            VipGoldButton(
+                                text = if (claimedToday) "Claimed ✓" else "+$dailyBonus",
+                                enabled = !claimedToday && !isBusy,
+                                testTag = "profile_daily_bonus_button",
+                                onClick = { onClaimDailyBonus { _, msg -> onShowMessage(msg) } }
+                            )
+                        }
                     }
                 }
             }
 
-            // 6. Core Modules Grid (3D Obsidian Gold Icons)
+            // 6. Core Modules Grid (Custom 3D Purple & Gold Icons)
             item {
                 VipGoldCard(contentPadding = 12.dp) {
                     Text("Profile Modules", style = MaterialTheme.typography.labelLarge, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
                     Spacer(modifier = Modifier.height(10.dp))
+                    data class ProfileModuleTile(
+                        val iconRes: Int?,
+                        val vectorIcon: ImageVector?,
+                        val label: String,
+                        val action: () -> Unit,
+                    )
                     val tiles = listOf(
-                        Triple(Icons.Rounded.AccountBalanceWallet, "Wallet", onOpenWallet),
-                        Triple(Icons.Rounded.WorkspacePremium, "VIP 1-10", onOpenVip),
-                        Triple(Icons.Rounded.Storefront, "Store", onOpenStore),
-                        Triple(Icons.Rounded.Inventory2, "Inventory", onOpenInventory),
-                        Triple(Icons.Rounded.Edit, "Edit Profile", onOpenEditProfile),
-                        Triple(Icons.Rounded.Groups, "Family", onOpenFamily),
-                        Triple(Icons.Rounded.Favorite, "CP Couple", onOpenCp),
-                        Triple(Icons.Rounded.EmojiEvents, "Rankings", onOpenRanks),
+                        ProfileModuleTile(R.drawable.ic_star_wallet, null, "Wallet", onOpenWallet),
+                        ProfileModuleTile(R.drawable.ic_star_level, null, "VIP 1-10", onOpenVip),
+                        ProfileModuleTile(R.drawable.ic_star_store, null, "Store", onOpenStore),
+                        ProfileModuleTile(null, Icons.Rounded.Inventory2, "Inventory", onOpenInventory),
+                        ProfileModuleTile(null, Icons.Rounded.Edit, "Edit Profile", onOpenEditProfile),
+                        ProfileModuleTile(R.drawable.ic_star_family, null, "Family", onOpenFamily),
+                        ProfileModuleTile(R.drawable.ic_star_cp, null, "CP Couple", onOpenCp),
+                        ProfileModuleTile(R.drawable.ic_star_party, null, "Rankings", onOpenRanks),
                     )
                     tiles.chunked(4).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                            row.forEach { (icon, label, action) ->
+                            row.forEach { tile ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = VipCardDarkElevated,
                                     border = BorderStroke(1.dp, VipGoldDeep.copy(alpha = 0.7f)),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(68.dp)
-                                        .clickable(onClick = action)
-                                        .testTag("profile_tile_${label.lowercase().replace(" ", "_")}")
+                                        .height(74.dp)
+                                        .clickable(onClick = tile.action)
+                                        .testTag("profile_tile_${tile.label.lowercase().replace(" ", "_")}")
                                 ) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center,
                                         modifier = Modifier.fillMaxSize().padding(4.dp)
                                     ) {
-                                        Icon(icon, contentDescription = label, tint = VipGoldBright, modifier = Modifier.size(22.dp))
+                                        if (tile.iconRes != null) {
+                                            Image(
+                                                painter = painterResource(tile.iconRes),
+                                                contentDescription = tile.label,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                        } else if (tile.vectorIcon != null) {
+                                            Icon(tile.vectorIcon, contentDescription = tile.label, tint = VipGoldBright, modifier = Modifier.size(26.dp))
+                                        }
                                         Spacer(modifier = Modifier.height(4.dp))
-                                        Text(label, fontSize = 10.sp, color = VipGoldHighlight, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(tile.label, fontSize = 10.sp, color = VipGoldHighlight, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -480,23 +525,24 @@ fun ProfileScreen(
             // 7. Management & Support Menu Rows
             item {
                 VipGoldCard(contentPadding = 10.dp) {
-                    ProfileGoldRow(Icons.Rounded.CardGiftcard, "Gift & Coin History", "View all records", { showGiftHistoryDialog = true }, "profile_row_gifts")
-                    ProfileGoldRow(Icons.Rounded.Redeem, "Events & Grand Fest", "Live rewards & PK", onOpenEvents, "profile_row_events")
-                    ProfileGoldRow(Icons.Rounded.VerifiedUser, "Reseller Center", "Recharge & coin sellers", onOpenResellers, "profile_row_reseller")
-                    ProfileGoldRow(Icons.Rounded.ManageAccounts, "Manager Panel", "Hierarchy & roles", onOpenManagerPanel, "profile_row_manager")
+                    ProfileGoldRow(Icons.Rounded.CardGiftcard, "Gift & Coin History", "View all records", { showGiftHistoryDialog = true }, "profile_row_gifts", iconRes = R.drawable.ic_star_coins)
+                    ProfileGoldRow(Icons.Rounded.Redeem, "Events & Grand Fest", "Live rewards & PK", onOpenEvents, "profile_row_events", iconRes = R.drawable.ic_star_party)
+                    ProfileGoldRow(Icons.Rounded.VerifiedUser, "Reseller Center", "Recharge & coin sellers", onOpenResellers, "profile_row_reseller", iconRes = R.drawable.ic_star_support)
+                    ProfileGoldRow(Icons.Rounded.ManageAccounts, "Manager Panel", "Hierarchy & roles", onOpenManagerPanel, "profile_row_manager", iconRes = R.drawable.ic_star_family)
                     if (isAdmin) {
-                        ProfileGoldRow(Icons.Rounded.AutoAwesome, "Admin Asset Studio", "Publish PNG/GIF/APNG/SVG live", onOpenAdminAssets, "profile_row_admin_assets")
-                        ProfileGoldRow(Icons.Rounded.AdminPanelSettings, "Owner Panel (Admin)", "ID 100001 · Full control", onOpenAdminPanel, "profile_row_admin")
+                        ProfileGoldRow(Icons.Rounded.AutoAwesome, "Admin Asset Studio", "Publish PNG/GIF/APNG/SVG live", onOpenAdminAssets, "profile_row_admin_assets", iconRes = R.drawable.ic_star_store)
+                        ProfileGoldRow(Icons.Rounded.AdminPanelSettings, "Owner Panel (Admin)", "ID 100001 · Full control", onOpenAdminPanel, "profile_row_admin", iconRes = R.drawable.ic_star_system)
                     }
                     ProfileGoldRow(
                         icon = Icons.Rounded.VerifiedUser,
                         title = "Face Verification (Host KYC)",
                         subtitle = if (profile?.faceVerified == true) "Verified ✓ · 1 Face = 1 ID Locked" else "Required for Hosting · Verify Now",
                         onClick = onOpenFaceVerify,
-                        tag = "profile_row_face_verify"
+                        tag = "profile_row_face_verify",
+                        iconRes = R.drawable.ic_star_qr
                     )
-                    ProfileGoldRow(Icons.Rounded.Settings, "Settings", "Security, audio & account", { showSettingsDialog = true }, "profile_row_settings")
-                    ProfileGoldRow(Icons.Rounded.Help, "Help & Support", "FAQ & assistance", { showHelpDialog = true }, "profile_row_help")
+                    ProfileGoldRow(Icons.Rounded.Settings, "Settings", "Security, audio & account", { showSettingsDialog = true }, "profile_row_settings", iconRes = R.drawable.ic_star_settings)
+                    ProfileGoldRow(Icons.Rounded.Help, "Help & Support", "FAQ & assistance", { showHelpDialog = true }, "profile_row_help", iconRes = R.drawable.ic_star_help)
                 }
             }
         }
@@ -633,24 +679,40 @@ private fun ShowcaseMedalChip(emoji: String, label: String, accent: Color) {
 }
 
 @Composable
-private fun ProfileGoldRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit, tag: String) {
+private fun ProfileGoldRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    tag: String,
+    iconRes: Int? = null,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp)
+            .padding(horizontal = 8.dp, vertical = 10.dp)
             .testTag(tag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(Brush.radialGradient(listOf(VipGoldRoyal.copy(alpha = 0.35f), Color.Transparent)))
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Brush.radialGradient(listOf(VipGoldRoyal.copy(alpha = 0.28f), Color.Transparent)))
         ) {
-            Icon(icon, contentDescription = title, tint = VipGoldBright, modifier = Modifier.size(20.dp))
+            if (iconRes != null) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(36.dp)
+                )
+            } else {
+                Icon(icon, contentDescription = title, tint = VipGoldBright, modifier = Modifier.size(20.dp))
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

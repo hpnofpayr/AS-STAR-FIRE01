@@ -941,6 +941,7 @@ fun VoiceRoomScreen(
                         if (profile != null) viewModel.rollRoomDice(profile)
                         else onShowMessage("Profile still syncing — try again in a second.")
                     },
+                    onGamesClick = { showGamesDialog = true },
                     onGiftClick = {
                         if (userProfile != null) showGiftSheet = true
                         else onShowMessage("Profile still syncing — try again in a second.")
@@ -1783,6 +1784,7 @@ private fun RoomBottomDock(
     onMicClick: () -> Unit,
     micActive: Boolean,
     onDiceClick: () -> Unit,
+    onGamesClick: () -> Unit,
     onGiftClick: () -> Unit,
 ) {
     Row(
@@ -1864,6 +1866,16 @@ private fun RoomBottomDock(
                 contentDescription = "Roll dice",
                 tint = StarFireCyan
             )
+        }
+
+        IconButton(
+            onClick = onGamesClick,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF6A1B9A), Color(0xFF8E24AA))))
+                .testTag("room_games_bottom_button")
+        ) {
+            Text("🎮", fontSize = 18.sp)
         }
 
         IconButton(

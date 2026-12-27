@@ -441,10 +441,9 @@ fun AdminPanelScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(AdminPalette.BgMid, AdminPalette.BgDeep, Color(0xFF080414)))
-            )
+            .background(Color(0xFF050403))
     ) {
+        RoyalCastleBackdrop()
         val isWide = maxWidth >= 840.dp
         val bodyContent: @Composable () -> Unit = {
             Column(

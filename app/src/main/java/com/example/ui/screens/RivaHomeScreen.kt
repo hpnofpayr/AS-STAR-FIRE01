@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,16 +22,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AddHome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -52,11 +54,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.AppLanguage
 import com.example.data.CountryOption
 import com.example.data.DefaultDemoBanners
@@ -74,7 +78,6 @@ import com.example.ui.components.VipGoldButton
 import com.example.ui.components.VipGoldCard
 import com.example.ui.components.VipGoldDeep
 import com.example.ui.components.VipGoldHighlight
-import com.example.ui.components.VipGoldRoyal
 import com.example.ui.components.VipLevelPill
 import com.example.ui.components.VipObsidianBackdrop
 import com.example.ui.components.VipTextMuted
@@ -109,32 +112,34 @@ fun RivaHomeScreen(
     modifier: Modifier = Modifier,
 ) {
     var searchText by remember { mutableStateOf("") }
-    var selectedCountry by remember { mutableStateOf<CountryOption?>(null) } // null = All
+    var showSearchBar by remember { mutableStateOf(false) }
+    var selectedCountryCode by remember { mutableStateOf<String?>(null) } // null = Popular (All)
     var showCountryDialog by remember { mutableStateOf(false) }
     var previewRoom by remember { mutableStateOf<PartyRoom?>(null) }
-    var activeTab by remember { mutableStateOf(1) } // 0=Country, 1=Popular, 2=Hot, 3=Mine, 4=Following
+    var topTabMine by remember { mutableStateOf(false) } // false = Popular, true = Mine
 
     val allRooms = (roomsState as? UiState.Success)?.data.orEmpty()
-    val onlineUsers = (leaderboardState as? UiState.Success)?.data.orEmpty()
     val followedIds = remember(following) { following.map { it.targetHostId }.toSet() }
     val activeBanners = remember(banners) {
         val live = banners.filter { it.active }
         live.ifEmpty { DefaultDemoBanners }
     }
-    val pagerState = rememberPagerState(pageCount = { activeBanners.size })
+    // Slide 0 = Weekly Star hero artwork matching the user's mockup + remaining event banners
+    val totalBannerPages = 1 + activeBanners.size
+    val pagerState = rememberPagerState(pageCount = { totalBannerPages })
 
-    LaunchedEffect(activeBanners.size) {
-        if (activeBanners.size > 1) {
+    LaunchedEffect(totalBannerPages) {
+        if (totalBannerPages > 1) {
             while (true) {
-                delay(6000L)
+                delay(5500L)
                 if (!pagerState.isScrollInProgress) {
-                    pagerState.animateScrollToPage((pagerState.currentPage + 1) % activeBanners.size)
+                    pagerState.animateScrollToPage((pagerState.currentPage + 1) % totalBannerPages)
                 }
             }
         }
     }
 
-    val filteredRooms = remember(allRooms, activeTab, selectedCountry, searchText, followedIds, profile?.userId) {
+    val filteredRooms = remember(allRooms, topTabMine, selectedCountryCode, searchText, followedIds, profile?.userId) {
         val q = searchText.trim().lowercase()
         allRooms.filter { r ->
             val matchQuery = q.isEmpty() ||
@@ -142,217 +147,340 @@ fun RivaHomeScreen(
                 r.hostName.lowercase().contains(q) ||
                 r.id.lowercase().contains(q) ||
                 r.roomCode.lowercase().contains(q)
-            val matchTab = when (activeTab) {
-                0 -> selectedCountry == null || r.country.equals(selectedCountry?.name, ignoreCase = true)
-                3 -> r.hostId == profile?.userId
-                4 -> followedIds.contains(r.hostId)
-                else -> true
+            val matchTop = if (topTabMine) {
+                r.hostId == profile?.userId || followedIds.contains(r.hostId)
+            } else true
+            val matchCountry = if (selectedCountryCode == null) {
+                true
+            } else {
+                val chip = HomeQuickCountryChips.firstOrNull { it.code == selectedCountryCode }
+                val targetName = chip?.matchName ?: SupportedCountries.firstOrNull { it.code == selectedCountryCode }?.name
+                r.country.equals(selectedCountryCode, ignoreCase = true) ||
+                    (targetName != null && r.country.equals(targetName, ignoreCase = true))
             }
-            matchQuery && matchTab
-        }.let { list ->
-            when (activeTab) {
-                1 -> list.sortedByDescending { it.totalGiftValue + it.activeCount * 10L }
-                2 -> list.sortedByDescending { it.activeCount }
-                else -> list
-            }
-        }
+            matchQuery && matchTop && matchCountry
+        }.sortedByDescending { it.totalGiftValue + it.activeCount * 100L }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        VipObsidianBackdrop(bgKey = profile?.profileBgKey ?: "GOLD_IMPERIAL")
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.White)
+    ) {
+        // User's royal black-and-gold arch fireworks background at the top, fading smoothly into crisp white
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(300.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.bg_royal_gold_arch),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xFF0A0603).copy(alpha = 0.22f),
+                            0.55f to Color(0xFF0A0603).copy(alpha = 0.08f),
+                            0.80f to Color.White.copy(alpha = 0.72f),
+                            1.0f to Color.White,
+                        )
+                    )
+            )
+        }
 
         LazyColumn(
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize().statusBarsPadding()
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
         ) {
-            // 1. Top Header: Logo | Country | EN/HI | Online | Refresh | Notifications
+            // 1. Clean Top Header: Mine | Popular  .........  Ranking | Create Room | Search
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
-                        Text("RIVA LIVE", style = MaterialTheme.typography.titleLarge, color = VipGoldHighlight, fontWeight = FontWeight.Black)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(StarFireEmerald))
-                            Text("${maxOf(onlineUsers.size, allRooms.sumOf { it.activeCount.toInt() }, 1)} Online", fontSize = 10.sp, color = VipTextMuted, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = VipCardDarkElevated,
-                            border = BorderStroke(1.dp, VipGoldDeep),
-                            modifier = Modifier.clickable { showCountryDialog = true }.testTag("home_country_picker")
-                        ) {
-                            Text(selectedCountry?.flag ?: "🌍", fontSize = 14.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = VipCardDarkElevated,
-                            border = BorderStroke(1.dp, VipGoldRoyal),
-                            modifier = Modifier.clickable(onClick = onToggleLanguage).testTag("home_lang_toggle")
-                        ) {
-                            Text(language.label, fontSize = 10.sp, color = VipGoldBright, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
-                        }
-                        if (isAdmin) {
-                            IconButton(onClick = onOpenAdminPanel, modifier = Modifier.testTag("home_admin_button")) {
-                                Icon(Icons.Rounded.AdminPanelSettings, contentDescription = "Admin Panel", tint = VipGoldHighlight, modifier = Modifier.size(22.dp))
-                            }
-                        }
-                        IconButton(onClick = onOpenMusicLibrary, modifier = Modifier.testTag("home_music_button")) {
-                            Icon(Icons.Rounded.LibraryMusic, contentDescription = "Music Library", tint = VipGoldBright, modifier = Modifier.size(21.dp))
-                        }
-                        IconButton(onClick = onRefresh, modifier = Modifier.testTag("home_refresh_button")) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = VipGoldBright, modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(onClick = onOpenInbox, modifier = Modifier.testTag("home_notif_button")) {
-                            Box {
-                                Icon(Icons.Rounded.Notifications, contentDescription = "Notifications", tint = VipGoldBright, modifier = Modifier.size(22.dp))
-                                if (unreadInboxCount > 0) {
-                                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF3868)).align(Alignment.TopEnd))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Search Bar
-            item {
-                OutlinedTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VipGoldBright) },
-                    placeholder = { Text(labels.searchRooms, color = VipTextMuted, fontSize = 12.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VipGoldBright,
-                        unfocusedBorderColor = VipGoldDeep,
-                        focusedContainerColor = VipCardDarkElevated,
-                        unfocusedContainerColor = VipCardDarkElevated,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    modifier = Modifier.fillMaxWidth().testTag("home_search_input")
-                )
-            }
-
-            // 2. Dynamic Banner Carousel (Admin Controlled)
-            item {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxWidth()) { page ->
-                        val b = activeBanners[page]
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.5.dp, VipGoldBright.copy(alpha = 0.85f)),
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(132.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.horizontalGradient(listOf(Color(b.startHex), Color(b.endHex))))
-                                .clickable { onOpenEvents() }
+                                .heightIn(min = 48.dp)
+                                .clickable { topTabMine = true }
+                                .testTag("home_tab_mine")
                         ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                if (b.imageUrl.isNotBlank()) {
-                                    AsyncImage(model = b.imageUrl, contentDescription = b.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                }
-                                Column(
-                                    verticalArrangement = Arrangement.Center,
-                                    modifier = Modifier.fillMaxSize().padding(16.dp)
-                                ) {
-                                    VipLevelPill(b.safeCategory.label, VipGoldBright)
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(b.title, style = MaterialTheme.typography.titleMedium, color = VipGoldHighlight, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(b.subtitle, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.88f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+                            Text(
+                                text = labels.tabMine,
+                                fontSize = if (topTabMine) 22.sp else 17.sp,
+                                fontWeight = if (topTabMine) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (topTabMine) Color.White else Color.White.copy(alpha = 0.72f),
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clickable { topTabMine = false; selectedCountryCode = null }
+                                .testTag("home_tab_popular")
+                        ) {
+                            Text(
+                                text = labels.tabPopular,
+                                fontSize = if (!topTabMine) 22.sp else 17.sp,
+                                fontWeight = if (!topTabMine) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (!topTabMine) Color.White else Color.White.copy(alpha = 0.72f),
+                            )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        repeat(activeBanners.size) { idx ->
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onOpenRankings, modifier = Modifier.testTag("home_ranking_button")) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_star_level),
+                                contentDescription = "Rankings",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        IconButton(onClick = onOpenCreateRoom, modifier = Modifier.testTag("home_create_room_button")) {
                             Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(width = if (pagerState.currentPage == idx) 18.dp else 6.dp, height = 6.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (pagerState.currentPage == idx) VipGoldBright else VipGoldDeep)
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Brush.linearGradient(listOf(Color(0xFFFFE57F), Color(0xFFFF9800))))
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AddHome,
+                                    contentDescription = "Create Room",
+                                    tint = Color(0xFF2B1800),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { showSearchBar = !showSearchBar; if (!showSearchBar) searchText = "" },
+                            modifier = Modifier.testTag("home_search_toggle")
+                        ) {
+                            Icon(
+                                if (showSearchBar) Icons.Rounded.Close else Icons.Rounded.Search,
+                                contentDescription = "Search Rooms",
+                                tint = VipGoldHighlight,
+                                modifier = Modifier.size(26.dp)
                             )
                         }
                     }
                 }
             }
 
-            // 3. Three Quick Access Icons (Event Center | Ranking Center | Relationship Center) + Games
+            // Expandable Search Field (hidden by default for clean screenshot match)
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    HomeQuickTile("🏆", labels.events, onOpenEvents, Modifier.weight(1f), "quick_events")
-                    HomeQuickTile("👑", labels.ranking, onOpenRankings, Modifier.weight(1f), "quick_ranking")
-                    HomeQuickTile("💞", labels.relationship, onOpenCpHub, Modifier.weight(1f), "quick_cp")
-                    HomeQuickTile("🎮", "Games", onOpenGames, Modifier.weight(1f), "quick_games")
+                AnimatedVisibility(visible = showSearchBar) {
+                    OutlinedTextField(
+                        value = searchText,
+                        onValueChange = { searchText = it },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = VipGoldBright) },
+                        placeholder = { Text(labels.searchRooms, color = VipTextMuted, fontSize = 13.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = VipGoldBright,
+                            unfocusedBorderColor = VipGoldDeep,
+                            focusedContainerColor = Color(0xE6181022),
+                            unfocusedContainerColor = Color(0xE6181022),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_search_input")
+                    )
                 }
             }
 
-            // 4. Five Room Category Tabs (Country | Popular | Hot | Mine | Following)
+            // 2. Weekly Star & Event Hero Carousel Banner with overlaid pagination dots
             item {
-                val tabs = listOf(labels.tabCountry, labels.tabPopular, labels.tabHot, labels.tabMine, labels.tabFollowing)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(tabs.indices.toList()) { idx ->
-                        val sel = activeTab == idx
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (sel) VipGoldRoyal.copy(alpha = 0.3f) else VipCardDarkElevated,
-                            border = BorderStroke(1.dp, if (sel) VipGoldHighlight else VipGoldDeep),
-                            modifier = Modifier.height(38.dp).clickable { activeTab = idx }.testTag("home_tab_$idx")
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
-                                Text(tabs[idx], fontSize = 12.sp, color = if (sel) VipGoldHighlight else VipTextMuted, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                ) {
+                    HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                        if (page == 0) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable { onOpenEvents() }
+                                    .testTag("home_banner_weekly_star")
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.img_banner_weekly_star),
+                                    contentDescription = "Weekly Star Event",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
-                        }
-                    }
-                }
-            }
-
-            // 5. Online Friends / Trending Hosts Horizontal Strip
-            if (onlineUsers.isNotEmpty()) {
-                item {
-                    Column {
-                        Text("${labels.friendsOnline} & ${labels.trendingHosts}", style = MaterialTheme.typography.labelLarge, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(onlineUsers.take(10), key = { it.userId }) { u ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(64.dp)) {
-                                    AnimatedGoldFrameAvatar(u.avatarUrl, u.displayName, u.safeFrame, 46.dp)
-                                    Text(u.displayName, fontSize = 10.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            val b = activeBanners[page - 1]
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Brush.horizontalGradient(listOf(Color(b.startHex), Color(b.endHex))))
+                                    .clickable { onOpenEvents() }
+                            ) {
+                                if (b.imageUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = b.imageUrl,
+                                        contentDescription = b.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                Column(
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                                        .padding(16.dp)
+                                ) {
+                                    VipLevelPill(b.safeCategory.label, VipGoldBright)
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        b.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = VipGoldHighlight,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        b.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
+
+                    // Overlaid Pagination Dots inside bottom edge of banner
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
+                    ) {
+                        repeat(totalBannerPages) { idx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (pagerState.currentPage == idx) Color.White
+                                        else Color.White.copy(alpha = 0.45f)
+                                    )
+                            )
+                        }
+                    }
                 }
             }
 
-            // 6. Live Rooms List
+            // 3. Popular + Country Flag Filter Chips Row (🔥 Popular | 🇧🇩 BD | 🇮🇳 IN | 🇵🇭 PH | 🇵🇰 PK)
             item {
-                Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(labels.recommended, style = MaterialTheme.typography.titleMedium, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
-                    Text("${filteredRooms.size} LIVE", fontSize = 11.sp, color = StarFireEmerald, fontWeight = FontWeight.Bold)
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    item {
+                        HomeRankedFilterChip(
+                            label = "Popular",
+                            flagEmoji = "🔥",
+                            isPopularChip = true,
+                            selected = selectedCountryCode == null && !topTabMine,
+                            onClick = { topTabMine = false; selectedCountryCode = null },
+                            testTag = "home_chip_popular"
+                        )
+                    }
+                    items(HomeQuickCountryChips, key = { it.code }) { chip ->
+                        HomeRankedFilterChip(
+                            label = chip.code,
+                            flagEmoji = chip.flag,
+                            selected = selectedCountryCode == chip.code,
+                            onClick = {
+                                topTabMine = false
+                                selectedCountryCode = if (selectedCountryCode == chip.code) null else chip.code
+                            },
+                            testTag = "home_chip_${chip.code.lowercase()}"
+                        )
+                    }
+                    item {
+                        HomeRankedFilterChip(
+                            label = "More",
+                            flagEmoji = "🌍",
+                            selected = false,
+                            onClick = { showCountryDialog = true },
+                            testTag = "home_country_picker"
+                        )
+                    }
                 }
             }
 
+            // 4. Ranked Room List Cards (Gold #1, Silver #2, Bronze #3, Pearl #4+)
             if (filteredRooms.isEmpty()) {
                 item {
-                    VipEmptyStateCard("🎙️", "No Matching Rooms", "Tap the Gold + button below to create your own VIP live room!")
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0xFFFFFBF0),
+                        border = BorderStroke(1.2.dp, Color(0xFFE5C467)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 22.dp)
+                        ) {
+                            Text("🎙️", fontSize = 36.sp)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (topTabMine) "No Followed or Hosted Rooms" else "No Live Rooms Right Now",
+                                fontSize = 16.sp,
+                                color = Color(0xFF1F160A),
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tap the golden Create Room button to launch the first live voice party!",
+                                fontSize = 12.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                     VipGoldButton("Create Room Now", onOpenCreateRoom, Modifier.fillMaxWidth())
                 }
             } else {
-                items(filteredRooms, key = { it.id }) { room ->
-                    RivaRoomCard(room = room, joinLabel = labels.joinRoom, onJoin = { previewRoom = room })
+                itemsIndexed(filteredRooms, key = { _, r -> r.id }) { idx, room ->
+                    HomeRankedRoomCard(
+                        rank = idx + 1,
+                        room = room,
+                        onJoin = { previewRoom = room }
+                    )
                 }
             }
         }
@@ -364,12 +492,12 @@ fun RivaHomeScreen(
             containerColor = VipCardDarkElevated,
             title = { Text("Select Country", color = VipGoldHighlight, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { selectedCountry = null; showCountryDialog = false }) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { selectedCountryCode = null; topTabMine = false; showCountryDialog = false }) {
                         Text("🌍 All Countries", color = VipGoldBright, fontWeight = FontWeight.Bold)
                     }
-                    SupportedCountries.take(6).forEach { c ->
-                        TextButton(onClick = { selectedCountry = c; activeTab = 0; showCountryDialog = false }) {
+                    SupportedCountries.forEach { c ->
+                        TextButton(onClick = { selectedCountryCode = c.code; topTabMine = false; showCountryDialog = false }) {
                             Text("${c.flag} ${c.name}", color = Color.White)
                         }
                     }
@@ -379,7 +507,7 @@ fun RivaHomeScreen(
         )
     }
 
-    // Join Room Preview Dialog (Shows Room Info + Password Input before entering full-screen room)
+    // Join Room Preview Dialog
     previewRoom?.let { target ->
         val needsPin = target.privacy == "PASSWORD" && target.passwordHash.isNotBlank() && target.hostId != profile?.userId
         var pinInput by remember(target.id) { mutableStateOf("") }
@@ -392,7 +520,11 @@ fun RivaHomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(14.dp)).background(roomCardGradient(target.themeKey))
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(92.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(roomCardGradient(target.themeKey))
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("🎙️", fontSize = 28.sp)
@@ -416,7 +548,9 @@ fun RivaHomeScreen(
                             onValueChange = { pinInput = it; pinError = null },
                             label = { Text("Enter Room Password") },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("join_room_pin_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("join_room_pin_input")
                         )
                         if (pinError != null) {
                             Text(pinError.orEmpty(), color = Color(0xFFFF5252), fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -448,44 +582,40 @@ fun RivaHomeScreen(
 }
 
 @Composable
-private fun HomeQuickTile(emoji: String, label: String, onClick: () -> Unit, modifier: Modifier, tag: String) {
-    VipGoldCard(contentPadding = 10.dp, cornerRadius = 16.dp, onClick = onClick, modifier = modifier.testTag(tag)) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Text(emoji, fontSize = 22.sp)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(label, fontSize = 10.sp, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun RivaRoomCard(room: PartyRoom, joinLabel: String, onJoin: () -> Unit) {
-    VipGoldCard(contentPadding = 12.dp, cornerRadius = 18.dp, onClick = onJoin, modifier = Modifier.testTag("home_room_${room.id}")) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(roomCardGradient(room.themeKey))
-            ) {
-                Text("🎙️", fontSize = 26.sp)
-                if (room.privacy == "PASSWORD" || room.privacy == "PRIVATE") {
-                    Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = VipGoldHighlight, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(14.dp))
-                }
+private fun HomeCompactQuickPill(
+    iconRes: Int?,
+    emoji: String?,
+    label: String,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    VipGoldCard(
+        contentPadding = 10.dp,
+        cornerRadius = 14.dp,
+        onClick = onClick,
+        modifier = Modifier.testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (iconRes != null) {
+                Image(
+                    painter = painterResource(iconRes),
+                    contentDescription = label,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(22.dp)
+                )
+            } else {
+                Text(emoji.orEmpty(), fontSize = 16.sp)
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(room.title, style = MaterialTheme.typography.titleSmall, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (room.isOfficial) VipLevelPill("OFFICIAL", StarFireEmerald)
-                }
-                Text("${room.countryFlag} ${room.hostName} • ID: ${room.id.take(6).uppercase()}", fontSize = 11.sp, color = Color.White, maxLines = 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    VipLevelPill(room.category, VipGoldBright)
-                    Text("👥 ${room.activeCount} Online", fontSize = 10.sp, color = StarFireEmerald, fontWeight = FontWeight.Bold)
-                }
-            }
-            VipGoldButton(joinLabel, onJoin)
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                color = VipGoldHighlight,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
         }
     }
 }

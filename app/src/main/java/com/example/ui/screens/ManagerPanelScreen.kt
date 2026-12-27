@@ -324,10 +324,9 @@ fun ManagerPanelScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(listOf(MgmtTheme.BgTop, MgmtTheme.BgMid, MgmtTheme.BgBottom))
-            )
+            .background(Color(0xFF050403))
     ) {
+        com.example.ui.components.RoyalCastleBackdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()

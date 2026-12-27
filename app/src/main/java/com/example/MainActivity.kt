@@ -205,11 +205,12 @@ private fun StarFireAppRoot() {
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(StarFireBg)
-                .padding(horizontal = 24.dp)
+                .background(Color(0xFF050403))
         ) {
+            com.example.ui.components.RoyalCastleBackdrop()
             androidx.compose.foundation.layout.Column(
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 24.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -227,7 +228,8 @@ private fun StarFireAppRoot() {
                 Text(
                     text = "AS Star Fire",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                    color = StarFireTextPrimary,
+                    color = Color(0xFF1F160A),
+                    fontWeight = FontWeight.ExtraBold
                 )
                 val errMsg = startupError
                 if (errMsg != null) {

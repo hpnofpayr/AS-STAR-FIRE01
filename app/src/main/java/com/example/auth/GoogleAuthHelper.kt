@@ -11,9 +11,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,20 +22,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Casino
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,8 +58,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,10 +66,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -75,16 +79,11 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
-import com.example.ui.theme.StarFireBg
 import com.example.ui.theme.StarFireCoral
 import com.example.ui.theme.StarFireCyan
 import com.example.ui.theme.StarFireFlame
 import com.example.ui.theme.StarFireGold
-import com.example.ui.theme.StarFireOutline
-import com.example.ui.theme.StarFireSurface
-import com.example.ui.theme.StarFireTextPrimary
 import com.example.ui.theme.StarFireTextSecondary
-import com.example.ui.theme.StarFireViolet
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -220,8 +219,41 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-
+    var selectedLanguage by remember { mutableStateOf(LoginLanguage.ENGLISH) }
+    var acceptedTerms by remember { mutableStateOf(true) }
+    var policyDialogIsPrivacy by remember { mutableStateOf<Boolean?>(null) }
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
+
+    val copy = loginCopyFor(selectedLanguage)
+
+    fun launchGoogleAuth() {
+        if (!acceptedTerms) {
+            errorText = copy.mustAgreeError
+            return
+        }
+        autoSignInJob?.cancel()
+        autoSignInJob = null
+        errorText = null
+        val manager = try {
+            CredentialManager.create(context)
+        } catch (e: Exception) {
+            Log.e("Auth", "CredentialManager initialization failed", e)
+            errorText = "Google Sign-In service is unavailable on this device: ${e.localizedMessage ?: "Play Services missing."}"
+            return
+        }
+        isLoading = true
+        onGoogleSignInClicked(
+            context = context,
+            credentialManager = manager,
+            onAuthSuccess = { isLoading = false; onAuthSuccess() },
+            onAuthError = { msg -> isLoading = false; errorText = msg },
+            scope = scope,
+            onAuthCancelled = {
+                isLoading = false
+                errorText = "Sign-in was cancelled or no Google account is ready on this device. Please select a Google account and try again."
+            }
+        )
+    }
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -243,174 +275,330 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
         }
     }
 
-    // Royal Midnight Purple & Gold Fantasy Login Backdrop
     Box(modifier = Modifier.fillMaxSize()) {
-        com.example.ui.components.RoyalCastleBackdrop()
+        LoginStageBackdrop()
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .widthIn(max = 520.dp)
-                .align(Alignment.Center),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 12.dp)
+                .widthIn(max = 500.dp)
+                .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        modifier = Modifier
-                            .size(144.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(StarFireGold.copy(alpha = 0.42f), StarFireViolet.copy(alpha = 0.25f), Color.Transparent)
-                                )
-                            )
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(30.dp),
-                        border = BorderStroke(3.dp, Brush.linearGradient(listOf(Color(0xFFFFE57F), StarFireGold, StarFireFlame))),
-                        color = StarFireSurface,
-                        shadowElevation = 0.dp,
-                        modifier = Modifier.size(108.dp)
-                    ) {
-                        com.example.ui.components.LocalDrawableImage(
-                            resId = R.drawable.img_starfire_logo_ui,
-                            contentDescription = "AS Star Fire Logo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-                Text(
-                    text = stringResource(id = R.string.app_name),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = Color(0xFFFFE57F),
-                    fontWeight = FontWeight.ExtraBold
+            // Top Language Pill Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LoginLanguagePill(
+                    selected = selectedLanguage,
+                    onSelected = { selectedLanguage = it }
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xFF28165A),
-                    border = BorderStroke(1.2.dp, StarFireGold.copy(alpha = 0.7f)),
-                    shadowElevation = 0.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = StarFireGold, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Dream Big • Play Big • Win Big",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFFFFE57F),
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-                Text(
-                    text = stringResource(id = R.string.sign_in_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = StarFireTextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    AuthFeaturePill(Icons.Rounded.Mic, "8-Mic Rooms", StarFireGold, Modifier.weight(1f))
-                    AuthFeaturePill(Icons.Rounded.CardGiftcard, "Star Gifts", StarFireCoral, Modifier.weight(1f))
-                    AuthFeaturePill(Icons.Rounded.Casino, "Party Games", StarFireCyan, Modifier.weight(1f))
-                }
             }
 
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (errorText != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp)
-                            .testTag("auth_error_banner")
-                    ) {
-                        Text(
-                            text = errorText ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFFFB4C6),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
+            // Hero Stage: Floating AS Star Fire Emblem + Music Notes + Glowing Stage Podium
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(280.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD978).copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = 12.dp, y = 44.dp)
+                        .rotate(-18f)
+                        .size(26.dp)
+                )
+                Icon(
+                    Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD978).copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = (-10).dp, y = 52.dp)
+                        .rotate(16f)
+                        .size(24.dp)
+                )
+                StagePodiumGlow(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth(0.96f)
+                        .height(74.dp)
+                )
+                Image(
+                    painter = painterResource(id = R.drawable.img_login_emblem),
+                    contentDescription = "AS Star Fire Logo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(268.dp)
+                        .offset(y = (-12).dp)
+                )
+            }
 
-                Button(
-                    onClick = {
-                        autoSignInJob?.cancel()
-                        autoSignInJob = null
-                        errorText = null
-                        val manager = try {
-                            CredentialManager.create(context)
-                        } catch (e: Exception) {
-                            Log.e("Auth", "CredentialManager initialization failed", e)
-                            errorText = "Google Sign-In service is unavailable on this device: ${e.localizedMessage ?: "Play Services missing."}"
-                            return@Button
-                        }
-                        isLoading = true
-                        onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = manager,
-                            onAuthSuccess = { isLoading = false; onAuthSuccess() },
-                            onAuthError = { msg -> isLoading = false; errorText = msg },
-                            scope = scope,
-                            onAuthCancelled = {
-                                isLoading = false
-                                errorText = "Sign-in was cancelled or no Google account is ready on this device. Please select a Google account and try again."
-                            }
-                        )
-                    },
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(28.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color(0xFF2B1800)),
+            // Welcome Title Block matching mockup
+            Text(
+                text = copy.welcomeTo,
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(1.8.dp)
+                        .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFFFFD54F))))
+                )
+                Text(
+                    text = "  AS STAR FIRE  ",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFFF5B8), Color(0xFFFFD54F), Color(0xFFFF9800)))
+                    ),
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp,
+                    maxLines = 1
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(1.8.dp)
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFFFD54F), Color.Transparent)))
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = copy.tagline,
+                color = Color(0xFFF3E8FF),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Error banner if needed
+            if (errorText != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(58.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFFFE57F), StarFireGold, StarFireFlame)))
-                        .testTag("google_sign_in_button")
+                        .padding(bottom = 12.dp)
+                        .testTag("auth_error_banner")
                 ) {
-                    if (isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color(0xFF2B1800), strokeWidth = 2.5.dp)
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF2B1800), modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = stringResource(id = R.string.sign_in_google),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF2B1800)
+                    Text(
+                        text = errorText ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFFC1D1),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            // Primary Glossy Pill: Continue with Google (real CredentialManager auth)
+            Surface(
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.8.dp, Brush.horizontalGradient(listOf(Color(0xFFFFE57F), Color(0xFFFFB74D), Color(0xFFFFE57F)))),
+                color = Color.Transparent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFFFFFDF7), Color(0xFFFFF4DC), Color(0xFFFFDFAA))
                         )
+                    )
+                    .clickable(enabled = !isLoading) { launchGoogleAuth() }
+                    .testTag("google_sign_in_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp)
+                ) {
+                    GoogleGIcon(modifier = Modifier.size(34.dp))
+                    if (isLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color(0xFF3E2200), strokeWidth = 2.4.dp)
+                    } else {
+                        Text(
+                            text = copy.continueGoogle,
+                            color = Color(0xFF1F1205),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color(0xFF3E2200),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Compact Feature Highlights matching the royal purple-gold theme
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AuthFeaturePill(Icons.Rounded.Mic, copy.featureMic, StarFireGold, Modifier.weight(1f))
+                AuthFeaturePill(Icons.Rounded.CardGiftcard, copy.featureGifts, StarFireCoral, Modifier.weight(1f))
+                AuthFeaturePill(Icons.Rounded.Casino, copy.featureGames, StarFireCyan, Modifier.weight(1f))
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xFF28124D).copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, StarFireGold.copy(alpha = 0.55f)),
+            ) {
+                Text(
+                    text = "★ ${copy.welcomeCoins}",
+                    color = Color(0xFFFFE57F),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            // Terms & Privacy Policy Agreement Row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            acceptedTerms = !acceptedTerms
+                            if (acceptedTerms && errorText == copy.mustAgreeError) errorText = null
+                        }
+                        .testTag("login_terms_checkbox")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (acceptedTerms) Brush.linearGradient(listOf(Color(0xFFFFE57F), StarFireFlame))
+                                else Brush.linearGradient(listOf(Color(0xFF332057), Color(0xFF332057)))
+                            )
+                    ) {
+                        if (acceptedTerms) {
+                            Icon(Icons.Rounded.Check, contentDescription = "Agreed", tint = Color(0xFF2B1400), modifier = Modifier.size(15.dp))
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Text(copy.agreePrefix, color = Color(0xFFE0D4F7), fontSize = 12.sp)
                 Text(
-                    text = "New Star hosts get 1,500 welcome Star Coins • Single-Device 1-Year Login",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StarFireTextSecondary,
-                    textAlign = TextAlign.Center
+                    text = copy.termsLabel,
+                    color = Color(0xFFFFE57F),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier
+                        .clickable { policyDialogIsPrivacy = false }
+                        .padding(vertical = 8.dp)
+                )
+                Text(copy.andWord, color = Color(0xFFE0D4F7), fontSize = 12.sp)
+                Text(
+                    text = copy.privacyLabel,
+                    color = Color(0xFFFFE57F),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier
+                        .clickable { policyDialogIsPrivacy = true }
+                        .padding(vertical = 8.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Bottom Glowing Golden CTA: Create New Account >
+            Button(
+                onClick = { launchGoogleAuth() },
+                enabled = !isLoading,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.8.dp, Color(0xFFFFF2B2)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color(0xFF2B1400)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFFFB300), Color(0xFFFFE57F), Color(0xFFFFB300))
+                        )
+                    )
+                    .testTag("create_account_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color(0xFF2B1400), strokeWidth = 2.4.dp)
+                } else {
+                    Text(
+                        text = copy.createAccount,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF2B1400)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color(0xFF2B1400),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = copy.secureNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = StarFireTextSecondary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        policyDialogIsPrivacy?.let { isPrivacy ->
+            LoginPolicyDialog(
+                isPrivacy = isPrivacy,
+                onDismiss = { policyDialogIsPrivacy = null }
+            )
         }
     }
 }
@@ -419,25 +607,25 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 private fun AuthFeaturePill(icon: ImageVector, label: String, accent: Color, modifier: Modifier = Modifier) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = StarFireSurface,
-        border = BorderStroke(1.2.dp, StarFireGold.copy(alpha = 0.45f)),
+        color = Color(0xFF1E0B38).copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, StarFireGold.copy(alpha = 0.45f)),
         shadowElevation = 0.dp,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(accent.copy(alpha = 0.2f))
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(label, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
         }
     }

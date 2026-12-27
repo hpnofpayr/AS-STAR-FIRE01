@@ -142,66 +142,35 @@ fun LocalDrawableImage(
  */
 @Composable
 fun RoyalCastleBackdrop(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF1F0D4A), Color(0xFF120830), Color(0xFF0A041C))
-                )
-            )
+            .background(Color.White)
     ) {
-        // Radiant top-center royal purple/gold aura
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x55A855F7), Color(0x00000000)),
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.14f),
-                radius = size.maxDimension * 0.45f
-            ),
-            radius = size.maxDimension * 0.45f,
-            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.14f)
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x33FFC107), Color(0x00000000)),
-                center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.08f),
-                radius = size.minDimension * 0.55f
-            ),
-            radius = size.minDimension * 0.55f,
-            center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.08f)
-        )
-        // Subtle stylized castle skyline silhouettes along upper horizon
-        val horizonY = size.height * 0.25f
-        val spireColor = Color(0xFF2B125E).copy(alpha = 0.55f)
-        val towerPositions = listOf(0.06f, 0.15f, 0.26f, 0.74f, 0.85f, 0.94f)
-        towerPositions.forEachIndexed { idx, xFrac ->
-            val tw = size.width * (if (idx == 1 || idx == 4) 0.085f else 0.06f)
-            val th = size.height * (if (idx == 1 || idx == 4) 0.13f else 0.085f)
-            val left = size.width * xFrac - tw / 2f
-            drawRect(
-                color = spireColor,
-                topLeft = androidx.compose.ui.geometry.Offset(left, horizonY - th),
-                size = androidx.compose.ui.geometry.Size(tw, th + 24f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(290.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.bg_royal_gold_arch),
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
             )
-            val roof = androidx.compose.ui.graphics.Path().apply {
-                moveTo(left - tw * 0.15f, horizonY - th)
-                lineTo(left + tw / 2f, horizonY - th - tw * 0.85f)
-                lineTo(left + tw * 1.15f, horizonY - th)
-                close()
-            }
-            drawPath(roof, color = spireColor)
-        }
-        // Subtle golden stardust sparkles
-        val stars = listOf(
-            0.12f to 0.08f, 0.24f to 0.14f, 0.36f to 0.06f, 0.64f to 0.09f,
-            0.78f to 0.05f, 0.89f to 0.15f, 0.18f to 0.38f, 0.86f to 0.42f,
-            0.09f to 0.68f, 0.92f to 0.74f
-        )
-        stars.forEachIndexed { idx, (xf, yf) ->
-            drawCircle(
-                color = if (idx % 2 == 0) Color(0xAAFFE57F) else Color(0x88E040FB),
-                radius = if (idx % 3 == 0) 3.2f else 2f,
-                center = androidx.compose.ui.geometry.Offset(size.width * xf, size.height * yf)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(0xFF0A0603).copy(alpha = 0.20f),
+                            0.52f to Color(0xFF0A0603).copy(alpha = 0.10f),
+                            0.80f to Color.White.copy(alpha = 0.72f),
+                            1.0f to Color.White,
+                        )
+                    )
             )
         }
     }

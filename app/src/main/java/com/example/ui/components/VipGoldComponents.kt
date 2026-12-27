@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,9 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -92,35 +97,34 @@ fun VipObsidianBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(bgOption.startHex), Color(bgOption.midHex), Color(bgOption.endHex), VipObsidianBg)
-                )
-            )
+            .background(Color.White)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(VipGoldRoyal.copy(alpha = 0.20f), Color.Transparent),
-                    center = Offset(size.width * 0.5f, size.height * 0.14f),
-                    radius = size.width * 0.78f
-                ),
-                center = Offset(size.width * 0.5f, size.height * 0.14f),
-                radius = size.width * 0.78f
+        // User's royal black-and-gold arch fireworks artwork across top zone, fading smoothly into crisp white
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(290.dp)
+                .align(Alignment.TopCenter)
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.bg_royal_gold_arch),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxSize()
             )
-            // Subtle Chinese-inspired imperial gold corner sparkles
-            val pts = listOf(
-                0.12f to 0.08f, 0.88f to 0.10f, 0.22f to 0.26f, 0.80f to 0.22f,
-                0.08f to 0.45f, 0.92f to 0.42f, 0.30f to 0.65f, 0.76f to 0.70f,
-                0.18f to 0.86f, 0.84f to 0.88f
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color(bgOption.startHex).copy(alpha = 0.16f),
+                            0.52f to Color(0xFF0A0603).copy(alpha = 0.10f),
+                            0.80f to Color.White.copy(alpha = 0.72f),
+                            1.0f to Color.White,
+                        )
+                    )
             )
-            pts.forEachIndexed { idx, (fx, fy) ->
-                drawCircle(
-                    color = VipGoldBright.copy(alpha = if (idx % 2 == 0) 0.32f else 0.18f),
-                    radius = if (idx % 3 == 0) 3.5f else 2f,
-                    center = Offset(size.width * fx, size.height * fy)
-                )
-            }
         }
     }
 }
@@ -346,9 +350,10 @@ fun RivaGoldBottomBar(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color(0xFF0A0704),
-        border = BorderStroke(1.2.dp, VipGoldBorderBrush),
+        color = Color.White,
+        border = BorderStroke(1.2.dp, Color(0xFFE5C467)),
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shadowElevation = 8.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -362,7 +367,7 @@ fun RivaGoldBottomBar(
             RivaNavTabItem(
                 selected = currentTab == com.example.ui.state.MainTab.HOME,
                 label = labels.home,
-                iconText = "🏠",
+                iconRes = R.drawable.ic_star_live,
                 badge = 0,
                 tag = "nav_home",
                 onClick = { onSelectTab(com.example.ui.state.MainTab.HOME) },
@@ -371,7 +376,7 @@ fun RivaGoldBottomBar(
             RivaNavTabItem(
                 selected = currentTab == com.example.ui.state.MainTab.MOMENTS,
                 label = labels.moments,
-                iconText = "✨",
+                iconRes = R.drawable.ic_star_explore,
                 badge = 0,
                 tag = "nav_moments",
                 onClick = { onSelectTab(com.example.ui.state.MainTab.MOMENTS) },
@@ -399,7 +404,7 @@ fun RivaGoldBottomBar(
             RivaNavTabItem(
                 selected = currentTab == com.example.ui.state.MainTab.MESSAGES,
                 label = labels.inbox,
-                iconText = "💬",
+                iconRes = R.drawable.ic_star_chat,
                 badge = unreadInboxCount,
                 tag = "nav_inbox",
                 onClick = { onSelectTab(com.example.ui.state.MainTab.MESSAGES) },
@@ -408,7 +413,7 @@ fun RivaGoldBottomBar(
             RivaNavTabItem(
                 selected = currentTab == com.example.ui.state.MainTab.PROFILE,
                 label = labels.profile,
-                iconText = "👑",
+                iconRes = R.drawable.ic_star_level,
                 badge = 0,
                 tag = "nav_profile",
                 onClick = { onSelectTab(com.example.ui.state.MainTab.PROFILE) },
@@ -422,7 +427,7 @@ fun RivaGoldBottomBar(
 private fun RivaNavTabItem(
     selected: Boolean,
     label: String,
-    iconText: String,
+    iconRes: Int,
     badge: Int,
     tag: String,
     onClick: () -> Unit,
@@ -432,14 +437,21 @@ private fun RivaNavTabItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier
-            .height(54.dp)
+            .height(58.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) VipGoldRoyal.copy(alpha = 0.2f) else Color.Transparent)
+            .background(if (selected) Color(0xFFFFF4D1) else Color.Transparent)
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Box {
-            Text(iconText, fontSize = if (selected) 20.sp else 17.sp)
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .size(if (selected) 30.dp else 26.dp)
+                    .alpha(if (selected) 1f else 0.82f)
+            )
             if (badge > 0) {
                 Surface(
                     shape = CircleShape,
@@ -459,7 +471,7 @@ private fun RivaNavTabItem(
         Text(
             text = label,
             fontSize = 10.sp,
-            color = if (selected) VipGoldHighlight else VipTextMuted,
+            color = if (selected) Color(0xFF9A6700) else Color(0xFF475569),
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
             maxLines = 1
         )

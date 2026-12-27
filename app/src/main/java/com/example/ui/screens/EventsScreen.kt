@@ -97,12 +97,13 @@ fun EventsScreen(
 
     val userScore = ((profile?.giftsSent ?: 0L) + (profile?.giftsReceived ?: 0L)).coerceAtLeast(0L)
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(StarFireBg)
-            .statusBarsPadding()
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        com.example.ui.components.RoyalCastleBackdrop()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
         // Header
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -275,6 +276,7 @@ fun EventsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

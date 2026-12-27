@@ -84,12 +84,13 @@ fun MomentsScreen(
 ) {
     var showComposer by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(StarFireBg)
-            .statusBarsPadding()
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        com.example.ui.components.RoyalCastleBackdrop()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,6 +188,7 @@ fun MomentsScreen(
                     }
                 }
             }
+        }
         }
     }
 
