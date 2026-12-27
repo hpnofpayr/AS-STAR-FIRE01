@@ -1,0 +1,6 @@
+{
+  "name": "AS Star Fire",
+  "description": "Social group voice party rooms, live chat, gifting, leaderboards, and mini-games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

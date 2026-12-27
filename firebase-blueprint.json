@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe player profile, cosmetics, VIP/SVIP tier, Star Coins, and Diamonds for AS Star Fire.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "activeFrame": { "type": "string", "enum": ["NONE", "FLAME", "CYAN", "GOLD", "VIOLET", "EMERALD_DRAGON", "PHOENIX", "DIAMOND_WINGS"] },
+        "activeTag": { "type": "string" },
+        "activeBadge": { "type": "string" },
+        "activeRoomTheme": { "type": "string" },
+        "specialId": { "type": "string" },
+        "vipLevel": { "type": "integer" },
+        "svipLevel": { "type": "integer" },
+        "ownedItems": { "type": "array" },
+        "coins": { "type": "integer" },
+        "diamonds": { "type": "integer" },
+        "giftsSent": { "type": "integer" },
+        "giftsReceived": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "roomsHosted": { "type": "integer" },
+        "gamesWon": { "type": "integer" },
+        "lastDailyClaimDay": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "coins", "giftsSent", "giftsReceived", "xp", "level", "roomsHosted", "gamesWon", "createdAt", "updatedAt"]
+    },
+    "PartyRoom": {
+      "title": "PartyRoom",
+      "description": "Live multi-user voice party room with customizable photo/gradient theme and PK battle.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "hostAvatarUrl": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["PARTY", "MUSIC", "GAMES", "VIP"] },
+        "themeKey": { "type": "string", "enum": ["FESTIVAL", "MUSIC", "LUDO", "ROYAL", "LION_KING", "ROYAL_QUEEN", "GOLDEN_KING", "ROYAL_CAPE", "DRIVE_VIBE", "EMERALD_PALACE", "NEON_GALAXY", "DIAMOND_STAGE"] },
+        "announcement": { "type": "string" },
+        "status": { "type": "string", "enum": ["LIVE", "ENDED"] },
+        "activeCount": { "type": "integer" },
+        "totalGiftValue": { "type": "integer" },
+        "seatCount": { "type": "integer" },
+        "pkActive": { "type": "boolean" },
+        "pkRedScore": { "type": "integer" },
+        "pkBlueScore": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostId", "hostName", "title", "category", "themeKey", "status", "activeCount", "totalGiftValue", "seatCount", "createdAt", "updatedAt"]
+    },
+    "RoomSeat": {
+      "title": "RoomSeat",
+      "description": "One of the 8 interactive microphone seats inside a party room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "hostId": { "type": "string" },
+        "seatIndex": { "type": "integer" },
+        "occupantId": { "type": "string" },
+        "occupantName": { "type": "string" },
+        "occupantAvatarUrl": { "type": "string" },
+        "micMuted": { "type": "boolean" },
+        "seatLocked": { "type": "boolean" },
+        "speaking": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "hostId", "seatIndex", "occupantId", "occupantName", "micMuted", "seatLocked", "speaking", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Append-only live chat, gift banner, emoji reaction, or game event inside a room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderLevel": { "type": "integer" },
+        "msgType": { "type": "string", "enum": ["CHAT", "GIFT", "SYSTEM", "GAME", "REACTION"] },
+        "text": { "type": "string" },
+        "giftName": { "type": "string" },
+        "giftCoins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "senderId", "senderName", "senderLevel", "msgType", "text", "createdAt"]
+    },
+    "MomentPost": {
+      "title": "MomentPost",
+      "description": "Public social party feed post in AS Star Fire Moments tab.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorAvatarUrl": { "type": "string" },
+        "authorLevel": { "type": "integer" },
+        "authorFrame": { "type": "string" },
+        "text": { "type": "string" },
+        "moodTag": { "type": "string" },
+        "likeCount": { "type": "integer" },
+        "likedBy": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorLevel", "text", "moodTag", "likeCount", "likedBy", "visibility", "createdAt", "updatedAt"]
+    },
+    "GiftTransaction": {
+      "title": "GiftTransaction",
+      "description": "Private user ledger entry for gifts, bonuses, store purchases, VIP/SVIP upgrades, exchanges, and withdrawals.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "giftName": { "type": "string" },
+        "coinCost": { "type": "integer" },
+        "direction": { "type": "string", "enum": ["SENT", "BONUS", "GAME_WIN", "GAME_LOSS", "STORE_BUY", "VIP_BUY", "EXCHANGE_IN", "WITHDRAW_REQ", "TOPUP_REQ"] },
+        "counterpartyName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "roomId", "giftName", "coinCost", "direction", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Private Diamond withdrawal request submitted for review.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "diamondsAmount": { "type": "integer" },
+        "estimatedInr": { "type": "integer" },
+        "method": { "type": "string", "enum": ["UPI", "BANK", "PAYTM"] },
+        "accountHandle": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "diamondsAmount", "estimatedInr", "method", "accountHandle", "status", "createdAt"]
+    },
+    "TopUpRequest": {
+      "title": "TopUpRequest",
+      "description": "Private Coin Top-Up recharge request submitted for verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "coinsAmount": { "type": "integer" },
+        "bonusCoins": { "type": "integer" },
+        "priceInr": { "type": "integer" },
+        "method": { "type": "string", "enum": ["UPI", "PAYTM", "RESELLER"] },
+        "referenceNote": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "coinsAmount", "bonusCoins", "priceInr", "method", "status", "createdAt"]
+    },
+    "ResellerListing": {
+      "title": "ResellerListing",
+      "description": "Verified official coin reseller listing or pending reseller application.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "region": { "type": "string" },
+        "contactType": { "type": "string", "enum": ["WHATSAPP", "TELEGRAM", "UPI", "PHONE"] },
+        "contactHandle": { "type": "string" },
+        "languages": { "type": "string" },
+        "minPackCoins": { "type": "integer" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "region", "contactType", "contactHandle", "minPackCoins", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Public-safe user profile, VIP/SVIP, Store items, Coins, and Diamonds." },
+    "/rooms/{roomId}": { "schema": { "$ref": "#/entities/PartyRoom" }, "description": "Live voice party rooms." },
+    "/rooms/{roomId}/seats/{seatId}": { "schema": { "$ref": "#/entities/RoomSeat" }, "description": "8 mic seats per room." },
+    "/rooms/{roomId}/messages/{messageId}": { "schema": { "$ref": "#/entities/RoomMessage" }, "description": "Live room chat, gifts, and reactions." },
+    "/moments/{momentId}": { "schema": { "$ref": "#/entities/MomentPost" }, "description": "Public Moments social feed posts." },
+    "/users/{userId}/gifts/{giftLogId}": { "schema": { "$ref": "#/entities/GiftTransaction" }, "description": "Private coin and gift ledger." },
+    "/users/{userId}/withdrawals/{withdrawalId}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "Private Diamond withdrawal request ledger." },
+    "/users/{userId}/topups/{topupId}": { "schema": { "$ref": "#/entities/TopUpRequest" }, "description": "Private Coin Top-Up request ledger." },
+    "/resellers/{resellerId}": { "schema": { "$ref": "#/entities/ResellerListing" }, "description": "Official verified coin resellers and pending reseller applications." }
+  }
+}
