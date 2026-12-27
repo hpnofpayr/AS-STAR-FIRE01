@@ -2,6 +2,7 @@
     <string name="app_name">AS Star Fire</string>
     <string name="tagline">Live Voice Party • Chat • Gifts • Games</string>
     <string name="sign_in_google">Sign in with Google</string>
+    <string name="default_web_client_id"></string>
     <string name="sign_in_subtitle">Join live party rooms, take the mic, send animated gifts, and climb the starlight charts.</string>
     <string name="nav_home">Home</string>
     <string name="nav_audio">Audio</string>
