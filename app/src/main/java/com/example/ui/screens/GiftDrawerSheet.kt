@@ -85,14 +85,20 @@ fun GiftDrawerSheetContent(
     hostId: String,
     hostName: String,
     occupiedSeats: List<RoomSeat>,
+    currentUserId: String = "",
+    currentUserName: String = "",
     onSendGift: (GiftCatalogItem, Int, String, String) -> Unit,
 ) {
-    val recipients = remember(hostId, hostName, occupiedSeats) {
-        val list = mutableListOf(hostId to "$hostName (Host)")
+    val recipients = remember(hostId, hostName, occupiedSeats, currentUserId, currentUserName) {
+        val list = mutableListOf(hostId to if (hostId == currentUserId) "$hostName (You · Host)" else "$hostName (Host)")
         occupiedSeats.forEach { seat ->
             if (seat.occupantId.isNotBlank() && list.none { it.first == seat.occupantId }) {
-                list.add(seat.occupantId to seat.occupantName)
+                val label = if (seat.occupantId == currentUserId) "${seat.occupantName} (You)" else seat.occupantName
+                list.add(seat.occupantId to label)
             }
+        }
+        if (currentUserId.isNotBlank() && list.none { it.first == currentUserId }) {
+            list.add(0, currentUserId to "${currentUserName.ifBlank { "Me" }} (You)")
         }
         list
     }

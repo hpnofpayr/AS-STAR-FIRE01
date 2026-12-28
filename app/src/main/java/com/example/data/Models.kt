@@ -473,6 +473,8 @@ data class RoomMessage(
     val text: String = "",
     val giftName: String = "",
     val giftCoins: Long = 0L,
+    val recipientId: String = "",
+    val recipientName: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
 

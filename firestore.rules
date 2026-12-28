@@ -156,7 +156,9 @@ service cloud.firestore {
              data.msgType in ['CHAT', 'GIFT', 'SYSTEM', 'GAME', 'REACTION'] &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 240 &&
              (!('giftName' in data) || (data.giftName is string && data.giftName.size() <= 40)) &&
-             (!('giftCoins' in data) || (data.giftCoins is int && data.giftCoins >= 0 && data.giftCoins <= 100000));
+             (!('giftCoins' in data) || (data.giftCoins is int && data.giftCoins >= 0 && data.giftCoins <= 100000)) &&
+             (!('recipientId' in data) || (data.recipientId is string && data.recipientId.size() <= 128)) &&
+             (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 40));
     }
 
     function isValidMoment(data) {
@@ -267,7 +269,7 @@ service cloud.firestore {
                        (
                          (
                            request.auth.uid == userId &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'bio', 'activeFrame', 'activeTag', 'activeBadge', 'activeRoomTheme', 'specialId', 'vipLevel', 'svipLevel', 'ownedItems', 'diamonds', 'numericId', 'activeDeviceId', 'sessionValidUntilMs', 'coins', 'giftsSent', 'xp', 'level', 'roomsHosted', 'gamesWon', 'lastDailyClaimDay', 'country', 'countryFlag', 'gender', 'wealthLevel', 'charmLevel', 'profileBgKey', 'vipExpiryMs', 'svipExpiryMs', 'familyId', 'familyName', 'cpPartnerId', 'cpPartnerName', 'equippedEntryEffect', 'equippedNameEffect', 'equippedChatBubble', 'faceVerified', 'faceHash', 'faceVerifiedAtMs', 'updatedAt']) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'bio', 'activeFrame', 'activeTag', 'activeBadge', 'activeRoomTheme', 'specialId', 'vipLevel', 'svipLevel', 'ownedItems', 'diamonds', 'numericId', 'activeDeviceId', 'sessionValidUntilMs', 'coins', 'giftsSent', 'giftsReceived', 'xp', 'level', 'roomsHosted', 'gamesWon', 'lastDailyClaimDay', 'country', 'countryFlag', 'gender', 'wealthLevel', 'charmLevel', 'profileBgKey', 'vipExpiryMs', 'svipExpiryMs', 'familyId', 'familyName', 'cpPartnerId', 'cpPartnerName', 'equippedEntryEffect', 'equippedNameEffect', 'equippedChatBubble', 'faceVerified', 'faceHash', 'faceVerifiedAtMs', 'updatedAt']) &&
                            (
                              incoming().coins <= existing().coins + 1000 ||
                              (
@@ -277,8 +279,16 @@ service cloud.firestore {
                                incoming().coins <= existing().coins + ((existing().diamonds - incoming().diamonds) * 2)
                              )
                            ) &&
-                           (!('diamonds' in incoming()) || incoming().diamonds <= ('diamonds' in existing() ? existing().diamonds : 0) + 100000000) &&
+                           (!('diamonds' in incoming()) || incoming().diamonds <= ('diamonds' in existing() ? existing().diamonds : 0) + 5000000) &&
                            incoming().giftsSent >= existing().giftsSent &&
+                           (
+                             incoming().giftsReceived == existing().giftsReceived ||
+                             (
+                               incoming().giftsReceived > existing().giftsReceived &&
+                               incoming().giftsReceived <= existing().giftsReceived + 20000 &&
+                               (incoming().giftsReceived - existing().giftsReceived) <= (existing().coins - incoming().coins)
+                             )
+                           ) &&
                            incoming().xp >= existing().xp &&
                            incoming().roomsHosted >= existing().roomsHosted &&
                            incoming().gamesWon >= existing().gamesWon &&
@@ -302,7 +312,9 @@ service cloud.firestore {
                          )
                        );
 
-      allow delete: if isOwner(userId) && isValidId(userId);
+      allow delete: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       (!('numericId' in existing()) || existing().numericId != 100001 || isAdmin());
 
       // Private Gift & Coin Ledger Subcollection
       match /gifts/{giftLogId} {
@@ -493,7 +505,7 @@ service cloud.firestore {
                          incoming().roomId == roomId &&
                          incoming().senderId == request.auth.uid &&
                          incoming().keys().hasAll(['roomId', 'senderId', 'senderName', 'senderLevel', 'msgType', 'text', 'createdAt']) &&
-                         incoming().keys().hasOnly(['roomId', 'senderId', 'senderName', 'senderLevel', 'msgType', 'text', 'giftName', 'giftCoins', 'createdAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'senderId', 'senderName', 'senderLevel', 'msgType', 'text', 'giftName', 'giftCoins', 'recipientId', 'recipientName', 'createdAt']) &&
                          isRecentTimestamp(incoming().createdAt) &&
                          isValidMessage(incoming());
 
@@ -863,21 +875,31 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(reqId) && existing().fromUserId == request.auth.uid;
     }
 
-    // --- Direct Messages (Inbox 1:1 Chat) ---
+    // --- Direct Messages (Private Scoped Inbox 1:1 Chat) ---
     match /direct_messages/{msgId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isSignedIn() &&
+                          (resource.data.senderId == request.auth.uid ||
+                           resource.data.receiverId == request.auth.uid ||
+                           isAdmin());
       allow create: if isSignedIn() && isValidId(msgId) &&
                        incoming().senderId == request.auth.uid &&
+                       incoming().receiverId is string && incoming().receiverId.size() >= 1 &&
                        incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 400;
       allow update: if isSignedIn() && isValidId(msgId) &&
                        (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid);
-      allow delete: if isSignedIn() && isValidId(msgId) && existing().senderId == request.auth.uid;
+      allow delete: if isSignedIn() && isValidId(msgId) &&
+                       (existing().senderId == request.auth.uid || isAdmin());
     }
 
     // --- Notifications & Official Broadcasts ---
     match /notifications/{notifId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(notifId);
+      allow get, list: if isSignedIn() &&
+                          (resource.data.userId == request.auth.uid ||
+                           resource.data.userId == 'ALL' ||
+                           isAdmin());
+      allow create: if isSignedIn() && isValidId(notifId) &&
+                       ((incoming().userId == 'ALL' && isAdmin()) ||
+                        (incoming().userId != 'ALL' && incoming().type != 'OFFICIAL'));
       allow update: if isSignedIn() && isValidId(notifId) && existing().userId == request.auth.uid;
       allow delete: if isSignedIn() && isValidId(notifId) && (existing().userId == request.auth.uid || isAdmin());
     }
@@ -915,7 +937,12 @@ service cloud.firestore {
 
     match /room_moderators/{modId} {
       allow get, list: if isSignedIn();
-      allow create, update, delete: if isSignedIn() && isValidId(modId);
+      allow create, update: if isSignedIn() && isValidId(modId) &&
+                               (isAdmin() ||
+                                get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostId == request.auth.uid);
+      allow delete: if isSignedIn() && isValidId(modId) &&
+                       (isAdmin() ||
+                        get(/databases/$(database)/documents/rooms/$(existing().roomId)).data.hostId == request.auth.uid);
     }
 
     match /room_settings/{configId} {
@@ -976,7 +1003,12 @@ service cloud.firestore {
 
     match /room_blacklist/{blkId} {
       allow get, list: if isSignedIn();
-      allow create, delete: if isSignedIn() && isValidId(blkId);
+      allow create: if isSignedIn() && isValidId(blkId) &&
+                       (isAdmin() ||
+                        get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostId == request.auth.uid);
+      allow delete: if isSignedIn() && isValidId(blkId) &&
+                       (isAdmin() ||
+                        get(/databases/$(database)/documents/rooms/$(existing().roomId)).data.hostId == request.auth.uid);
       allow update: if false;
     }
 
@@ -989,8 +1021,10 @@ service cloud.firestore {
 
     match /music_playlists/{trackId} {
       allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(trackId);
-      allow update, delete: if isSignedIn() && isValidId(trackId);
+      allow create: if isSignedIn() && isValidId(trackId) && isValidId(incoming().roomId);
+      allow update, delete: if isSignedIn() && isValidId(trackId) &&
+                               (isAdmin() ||
+                                get(/databases/$(database)/documents/rooms/$(existing().roomId)).data.hostId == request.auth.uid);
     }
 
     match /room_activity_logs/{logId} {

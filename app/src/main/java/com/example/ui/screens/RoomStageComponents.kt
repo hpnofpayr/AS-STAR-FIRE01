@@ -59,12 +59,16 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import com.example.R
 import com.example.data.AvatarFrame
 import com.example.data.ExtendedGiftItem
 import com.example.data.PartyRoom
@@ -217,6 +221,8 @@ fun VipGoldSeatTile(
     isHostSeat: Boolean,
     vipLabel: String,
     amplitude: Float,
+    receivedDiamonds: Long = 0L,
+    showDiamonds: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -236,36 +242,65 @@ fun VipGoldSeatTile(
             .padding(vertical = 2.dp)
             .testTag("vip_seat_${seat.seatIndex}")
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(64.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(if (isHostSeat) 74.dp else 64.dp)) {
             if (speaking) {
                 SpeakingPulseHalo(seatIndex = seat.seatIndex, amplitude = amplitude)
             }
-            // Gold 3D circular diamond seat ring
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(54.dp)
-                    .shadow(if (isHostSeat || speaking) 6.dp else 2.dp, CircleShape, spotColor = VipGoldBright)
-                    .clip(CircleShape)
-                    .background(Color(0xCC120D07))
-                    .border(width = if (isHostSeat || isMe) 2.5.dp else 1.8.dp, brush = borderBrush, shape = CircleShape)
-            ) {
+            if (isHostSeat) {
+                // Custom Royal Gold Winged Throne Chair Seat (Seat 0)
+                Image(
+                    painter = painterResource(id = R.drawable.ic_royal_throne_seat),
+                    contentDescription = "Royal Throne Seat",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .size(74.dp)
+                        .shadow(8.dp, CircleShape, spotColor = VipGoldBright)
+                )
                 when {
                     seat.isOccupied -> UserAvatar(
                         avatarUrl = seat.occupantAvatarUrl,
                         name = seat.occupantName,
-                        frame = if (isHostSeat) AvatarFrame.GOLD else AvatarFrame.FLAME,
-                        size = 48.dp,
-                        ringWidth = 1.5.dp
+                        frame = AvatarFrame.GOLD,
+                        size = 42.dp,
+                        ringWidth = 1.8.dp
                     )
-                    seat.seatLocked -> Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = VipGoldBright, modifier = Modifier.size(22.dp))
-                    else -> Icon(Icons.Rounded.Add, contentDescription = "Empty", tint = VipGoldHighlight.copy(alpha = 0.85f), modifier = Modifier.size(24.dp))
+                    seat.seatLocked -> Icon(
+                        Icons.Rounded.Lock,
+                        contentDescription = "Locked",
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xAA000000))
+                            .padding(3.dp)
+                    )
+                }
+            } else {
+                // Gold 3D circular diamond seat ring
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(54.dp)
+                        .shadow(if (speaking) 6.dp else 2.dp, CircleShape, spotColor = VipGoldBright)
+                        .clip(CircleShape)
+                        .background(Color(0xCC120D07))
+                        .border(width = if (isMe) 2.5.dp else 1.8.dp, brush = borderBrush, shape = CircleShape)
+                ) {
+                    when {
+                        seat.isOccupied -> UserAvatar(
+                            avatarUrl = seat.occupantAvatarUrl,
+                            name = seat.occupantName,
+                            frame = AvatarFrame.FLAME,
+                            size = 48.dp,
+                            ringWidth = 1.5.dp
+                        )
+                        seat.seatLocked -> Icon(Icons.Rounded.Lock, contentDescription = "Locked", tint = VipGoldBright, modifier = Modifier.size(22.dp))
+                        else -> Icon(Icons.Rounded.Add, contentDescription = "Empty", tint = VipGoldHighlight.copy(alpha = 0.85f), modifier = Modifier.size(24.dp))
+                    }
                 }
             }
-            // Crown badge for Host / VIP / SVIP seat
-            if (isHostSeat) {
-                Text("👑", fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).offset(y = (-6).dp))
-            } else if (isVipSeat && !seat.isOccupied) {
+            // VIP / SVIP seat badge
+            if (isVipSeat && !seat.isOccupied) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = VipGoldBright,
@@ -325,11 +360,29 @@ fun VipGoldSeatTile(
             }
         } else {
             Text(
-                text = "${seat.seatIndex + 1}",
+                text = if (isHostSeat) "Throne" else "${seat.seatIndex + 1}",
                 fontSize = 9.sp,
-                color = VipTextMuted,
+                color = if (isHostSeat) VipGoldHighlight else VipTextMuted,
                 fontWeight = FontWeight.Bold
             )
+        }
+        // Per-seat Diamond Received Counter (toggled ON/OFF cleanly by user)
+        if (showDiamonds && (seat.isOccupied || isHostSeat)) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color(0xCC1B1026),
+                border = BorderStroke(0.8.dp, if (receivedDiamonds > 0L) Color(0xFFFFE57F) else VipGoldDeep.copy(alpha = 0.7f)),
+                modifier = Modifier.padding(top = 2.dp).testTag("seat_diamonds_${seat.seatIndex}")
+            ) {
+                Text(
+                    text = "💎 $receivedDiamonds",
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (receivedDiamonds > 0L) Color(0xFFFFE57F) else Color(0xFFD9C7EE),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                )
+            }
         }
     }
 }
@@ -344,6 +397,8 @@ fun RivaGiftPanelSheet(
     hostId: String,
     hostName: String,
     occupiedSeats: List<RoomSeat>,
+    currentUserId: String = "",
+    currentUserName: String = "",
     disabledGiftIds: Set<String> = emptySet(),
     onOpenRecharge: () -> Unit,
     onSendGift: (ExtendedGiftItem, Int, String, String) -> Unit,
@@ -354,11 +409,18 @@ fun RivaGiftPanelSheet(
     }
     var selectedGift by remember(catGifts) { mutableStateOf(catGifts.firstOrNull() ?: RivaGiftCatalog.first()) }
     var quantity by remember { mutableIntStateOf(1) }
-    val receivers = remember(hostId, hostName, occupiedSeats) {
+    val receivers = remember(hostId, hostName, occupiedSeats, currentUserId, currentUserName) {
         buildList {
-            add(hostId to hostName)
+            if (hostId.isNotBlank()) {
+                val hostLabel = if (hostId == currentUserId) "$hostName (You)" else hostName
+                add(hostId to hostLabel)
+            }
             occupiedSeats.filter { it.occupantId.isNotBlank() && it.occupantId != hostId }.forEach {
-                add(it.occupantId to it.occupantName)
+                val seatLabel = if (it.occupantId == currentUserId) "${it.occupantName} (You)" else it.occupantName
+                add(it.occupantId to seatLabel)
+            }
+            if (currentUserId.isNotBlank() && none { it.first == currentUserId }) {
+                add(0, currentUserId to "${currentUserName.ifBlank { "Me" }} (You)")
             }
         }.distinctBy { it.first }
     }

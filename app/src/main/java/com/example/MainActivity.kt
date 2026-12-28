@@ -1099,6 +1099,8 @@ private fun AuthenticatedStarFireApp(
                                 giftHistoryState = giftHistoryState,
                                 isBusy = isBusy,
                                 profileSyncing = profileSyncing,
+                                friendsCount = friendRequests.count { it.status == "ACCEPTED" },
+                                followingCount = following.size,
                                 onRetryProfile = mainViewModel::retryProfileInit,
                                 onClaimDailyBonus = mainViewModel::claimDailyBonus,
                                 onUpdateProfile = mainViewModel::updateProfile,

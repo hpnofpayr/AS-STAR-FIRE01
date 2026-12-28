@@ -9,6 +9,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
@@ -292,18 +293,32 @@ class SocialAppRepository(
         if (accept) "You are now friends with ${req.fromUserName}!" else "Request declined."
     }
 
-    // --- Direct Messages (Real-Time 1:1 Inbox Chat) ---
-    fun observeDirectMessages(userId: String): Flow<List<DirectMessage>> =
-        db.collection("direct_messages").limit(120).snapshots()
-            .map { snap ->
-                snap.toObjects(DirectMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.senderId == userId || it.receiverId == userId }
-                    .sortedBy { it.createdAt ?: Timestamp(0, 0) }
-            }
+    // --- Direct Messages (Real-Time Scoped 1:1 Inbox Chat) ---
+    fun observeDirectMessages(userId: String): Flow<List<DirectMessage>> {
+        val sentFlow = db.collection("direct_messages")
+            .whereEqualTo("senderId", userId)
+            .limit(80)
+            .snapshots()
+            .map { snap -> snap.toObjects(DirectMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
             .catch { e ->
                 if (e is CancellationException) throw e
                 emit(emptyList())
             }
+        val receivedFlow = db.collection("direct_messages")
+            .whereEqualTo("receiverId", userId)
+            .limit(80)
+            .snapshots()
+            .map { snap -> snap.toObjects(DirectMessage::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(emptyList())
+            }
+        return combine(sentFlow, receivedFlow) { sent, received ->
+            (sent + received)
+                .distinctBy { it.id }
+                .sortedBy { it.createdAt ?: Timestamp(0, 0) }
+        }
+    }
 
     suspend fun sendDirectMessage(
         senderName: String,
@@ -341,12 +356,14 @@ class SocialAppRepository(
         db.collection("direct_messages").document(msgId).delete().await()
     }
 
-    // --- Notifications & Official Broadcasts ---
+    // --- Notifications & Official Broadcasts (Scoped to User + ALL) ---
     fun observeNotifications(userId: String): Flow<List<NotificationItem>> =
-        db.collection("notifications").limit(80).snapshots()
+        db.collection("notifications")
+            .whereIn("userId", listOf(userId, "ALL"))
+            .limit(80)
+            .snapshots()
             .map { snap ->
                 snap.toObjects(NotificationItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.userId == userId || it.userId == "ALL" }
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
             .catch { e ->

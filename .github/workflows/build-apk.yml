@@ -44,6 +44,21 @@ jobs:
             exit 1
           fi
 
+      - name: Configure Agora voice credentials from GitHub Secrets
+        env:
+          AGORA_APP_ID: ${{ secrets.AGORA_APP_ID }}
+          AGORA_TEMP_TOKEN: ${{ secrets.AGORA_TEMP_TOKEN }}
+        run: |
+          if [ -n "$AGORA_APP_ID" ]; then
+            echo "AGORA_APP_ID=$AGORA_APP_ID" > .env
+            if [ -n "$AGORA_TEMP_TOKEN" ]; then
+              echo "AGORA_TEMP_TOKEN=$AGORA_TEMP_TOKEN" >> .env
+            fi
+            echo "Configured Agora credentials from GitHub Secrets"
+          else
+            echo "WARNING: AGORA_APP_ID secret is not set in GitHub Secrets! Add AGORA_APP_ID under Settings -> Secrets and variables -> Actions to enable live Agora voice in GitHub-built APKs."
+          fi
+
       - name: Prepare Gradle wrapper
         run: chmod +x gradlew
 

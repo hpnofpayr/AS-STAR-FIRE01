@@ -71,6 +71,8 @@ import com.example.ui.theme.StarFireEmerald
 fun RoomToolboxSheet(
     isHost: Boolean,
     isModerator: Boolean,
+    showSeatDiamonds: Boolean = true,
+    onToggleSeatDiamonds: () -> Unit = {},
     onEditRoom: () -> Unit,
     onOpenSeats: () -> Unit,
     onOpenOnlineUsers: () -> Unit,
@@ -93,29 +95,45 @@ fun RoomToolboxSheet(
     ) {
         Text("VIP Room Toolbox", style = MaterialTheme.typography.titleMedium, color = VipGoldHighlight, fontWeight = FontWeight.Black)
 
-        if (isHost || isModerator) {
-            Text("Room & Seat Management", fontSize = 11.sp, color = VipGoldBright, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                ToolTile("⚙️", "Settings", onEditRoom, Modifier.weight(1f), "tool_settings")
-                ToolTile("🪑", "Seats", onOpenSeats, Modifier.weight(1f), "tool_seats")
-                ToolTile("🎨", "Theme BG", onOpenThemes, Modifier.weight(1f), "tool_theme")
-                ToolTile("⚔️", "PK Mode", onTogglePk, Modifier.weight(1f), "tool_pk")
-            }
-        }
-
-        Text("Entertainment & Tools", fontSize = 11.sp, color = VipGoldBright, fontWeight = FontWeight.Bold)
+        Text("Media, Seats & Stage", fontSize = 11.sp, color = VipGoldBright, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             ToolTile("🎵", "Music", onOpenMusic, Modifier.weight(1f), "tool_music")
             ToolTile("▶️", "YouTube", onOpenYouTube, Modifier.weight(1f), "tool_youtube")
+            ToolTile("🪑", "Seats", onOpenSeats, Modifier.weight(1f), "tool_seats")
+            ToolTile("🎨", "Theme BG", onOpenThemes, Modifier.weight(1f), "tool_theme")
+        }
+
+        Text("Entertainment & Display", fontSize = 11.sp, color = VipGoldBright, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             ToolTile("🎮", "Games", onOpenGames, Modifier.weight(1f), "tool_games")
             ToolTile("🏆", "Rankings", onOpenRankings, Modifier.weight(1f), "tool_rankings")
+            ToolTile(
+                "💎",
+                if (showSeatDiamonds) "Dia: ON" else "Dia: OFF",
+                onToggleSeatDiamonds,
+                Modifier.weight(1f),
+                "tool_toggle_diamonds"
+            )
+            if (isHost || isModerator) {
+                ToolTile("⚔️", "PK Mode", onTogglePk, Modifier.weight(1f), "tool_pk")
+            } else {
+                ToolTile("👥", "Members", onOpenOnlineUsers, Modifier.weight(1f), "tool_members")
+            }
         }
 
         Text("Social & Safety", fontSize = 11.sp, color = VipGoldBright, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            ToolTile("👥", "Members", onOpenOnlineUsers, Modifier.weight(1f), "tool_members")
-            ToolTile("🔗", "Share", onShareRoom, Modifier.weight(1f), "tool_share")
-            ToolTile("🚩", "Report", onReportRoom, Modifier.weight(1f), "tool_report")
+            if (isHost || isModerator) {
+                ToolTile("⚙️", "Settings", onEditRoom, Modifier.weight(1f), "tool_settings")
+                ToolTile("👥", "Members", onOpenOnlineUsers, Modifier.weight(1f), "tool_members")
+            } else {
+                ToolTile("🔗", "Share", onShareRoom, Modifier.weight(1f), "tool_share")
+            }
+            if (isHost || isModerator) {
+                ToolTile("🔗", "Share", onShareRoom, Modifier.weight(1f), "tool_share")
+            } else {
+                ToolTile("🚩", "Report", onReportRoom, Modifier.weight(1f), "tool_report")
+            }
             ToolTile("🚪", if (isHost) "Close" else "Exit", onLeaveOrClose, Modifier.weight(1f), "tool_exit")
         }
         Spacer(modifier = Modifier.height(10.dp))

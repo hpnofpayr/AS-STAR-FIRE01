@@ -33,20 +33,33 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.util.Patterns
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -219,21 +232,116 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     val scope = rememberCoroutineScope()
     var isLoading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var infoText by remember { mutableStateOf<String?>(null) }
     var selectedLanguage by remember { mutableStateOf(LoginLanguage.ENGLISH) }
     var acceptedTerms by remember { mutableStateOf(true) }
     var policyDialogIsPrivacy by remember { mutableStateOf<Boolean?>(null) }
     var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
+    var emailInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var isSignUpMode by remember { mutableStateOf(false) }
+
     val copy = loginCopyFor(selectedLanguage)
 
-    fun launchGoogleAuth() {
+    fun launchEmailAuth() {
         if (!acceptedTerms) {
             errorText = copy.mustAgreeError
+            infoText = null
+            return
+        }
+        val email = emailInput.trim()
+        val pass = passwordInput
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            errorText = copy.invalidEmailMsg
+            infoText = null
+            return
+        }
+        if (pass.length < 6) {
+            errorText = copy.shortPasswordMsg
+            infoText = null
             return
         }
         autoSignInJob?.cancel()
         autoSignInJob = null
         errorText = null
+        infoText = null
+        isLoading = true
+        scope.launch {
+            try {
+                val res = withTimeoutOrNull(20_000L) {
+                    if (isSignUpMode) {
+                        Firebase.auth.createUserWithEmailAndPassword(email, pass).await()
+                    } else {
+                        Firebase.auth.signInWithEmailAndPassword(email, pass).await()
+                    }
+                }
+                if (res != null) {
+                    if (isSignUpMode) {
+                        runCatching { res.user?.sendEmailVerification()?.await() }
+                    }
+                    isLoading = false
+                    onAuthSuccess()
+                } else {
+                    isLoading = false
+                    errorText = "Request timed out. Please check your internet connection."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseAuthException) {
+                isLoading = false
+                errorText = when (e.errorCode) {
+                    "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" -> "Incorrect email or password."
+                    "ERROR_USER_NOT_FOUND" -> "No account found for this email. Switch to Sign Up to create one."
+                    "ERROR_EMAIL_ALREADY_IN_USE" -> "This email is already registered. Switch to Sign In."
+                    "ERROR_OPERATION_NOT_ALLOWED" -> "Enable Email/Password sign-in inside Firebase Console → Authentication → Sign-in method."
+                    "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and try again."
+                    else -> e.localizedMessage ?: "Authentication failed (${e.errorCode})."
+                }
+            } catch (e: Exception) {
+                isLoading = false
+                errorText = e.localizedMessage ?: "Email sign-in failed. Please try again."
+            }
+        }
+    }
+
+    fun launchPasswordReset() {
+        val email = emailInput.trim()
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            errorText = copy.invalidEmailMsg
+            infoText = null
+            return
+        }
+        errorText = null
+        infoText = null
+        isLoading = true
+        scope.launch {
+            try {
+                withTimeoutOrNull(15_000L) {
+                    Firebase.auth.sendPasswordResetEmail(email).await()
+                }
+                isLoading = false
+                infoText = copy.resetSentMsg
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                isLoading = false
+                errorText = e.localizedMessage ?: "Could not send password reset email."
+            }
+        }
+    }
+
+    fun launchGoogleAuth() {
+        if (!acceptedTerms) {
+            errorText = copy.mustAgreeError
+            infoText = null
+            return
+        }
+        autoSignInJob?.cancel()
+        autoSignInJob = null
+        errorText = null
+        infoText = null
         val manager = try {
             CredentialManager.create(context)
         } catch (e: Exception) {
@@ -411,6 +519,27 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 }
             }
 
+            // Success / Info banner (e.g., Password Reset Sent)
+            if (infoText != null) {
+                Surface(
+                    color = Color(0xFF153B29).copy(alpha = 0.85f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFF69F0AE).copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .testTag("auth_info_banner")
+                ) {
+                    Text(
+                        text = infoText ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB9F6CA),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
             // Primary Glossy Pill: Continue with Google (real CredentialManager auth)
             Surface(
                 shape = RoundedCornerShape(50),
@@ -418,7 +547,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 color = Color.Transparent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(58.dp)
+                    .height(56.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
                         Brush.verticalGradient(
@@ -456,7 +585,154 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Divider
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFFFFE57F).copy(alpha = 0.35f)))
+                Text(
+                    text = "  ${copy.orEmailDivider}  ",
+                    color = Color(0xFFFFE57F),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFFFFE57F).copy(alpha = 0.35f)))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Email & Password Login / Signup Card
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFF1A0933).copy(alpha = 0.88f),
+                border = BorderStroke(1.2.dp, Brush.horizontalGradient(listOf(Color(0xFFFFD54F).copy(alpha = 0.55f), Color(0xFFCE93D8).copy(alpha = 0.45f), Color(0xFFFFD54F).copy(alpha = 0.55f)))),
+                modifier = Modifier.fillMaxWidth().testTag("email_auth_card")
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(14.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        listOf(false to copy.emailTabLogin, true to copy.emailTabSignup).forEach { (signUpFlag, label) ->
+                            val active = isSignUpMode == signUpFlag
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (active) Color(0xFFFFD54F) else Color(0xFF2D1754),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        isSignUpMode = signUpFlag
+                                        errorText = null
+                                        infoText = null
+                                    }
+                                    .testTag(if (signUpFlag) "email_tab_signup" else "email_tab_login")
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                                    Text(
+                                        text = label,
+                                        color = if (active) Color(0xFF2B1400) else Color(0xFFEADFFF),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val fieldColors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFFFFD54F),
+                        unfocusedBorderColor = Color(0xFF6B4BA3),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedLabelColor = Color(0xFFFFE57F),
+                        unfocusedLabelColor = Color(0xFFCBB2EE),
+                        cursorColor = Color(0xFFFFD54F),
+                        focusedContainerColor = Color(0xFF230E45).copy(alpha = 0.7f),
+                        unfocusedContainerColor = Color(0xFF230E45).copy(alpha = 0.55f),
+                    )
+
+                    OutlinedTextField(
+                        value = emailInput,
+                        onValueChange = { emailInput = it; errorText = null },
+                        label = { Text(copy.emailHint, fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = "Email", tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("email_input")
+                    )
+
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it; errorText = null },
+                        label = { Text(copy.passwordHint, fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = "Password", tint = Color(0xFFFFD54F), modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                    tint = Color(0xFFEADFFF)
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("password_input")
+                    )
+
+                    if (!isSignUpMode) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            TextButton(
+                                onClick = { launchPasswordReset() },
+                                enabled = !isLoading,
+                                modifier = Modifier.testTag("forgot_password_button")
+                            ) {
+                                Text(copy.forgotPassword, color = Color(0xFFFFE57F), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = { launchEmailAuth() },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFFFC107),
+                            contentColor = Color(0xFF2B1400)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("email_auth_submit_button")
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color(0xFF2B1400), strokeWidth = 2.2.dp)
+                        } else {
+                            Text(
+                                text = if (isSignUpMode) copy.signUpEmailBtn else copy.signInEmailBtn,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Compact Feature Highlights matching the royal purple-gold theme
             Row(
@@ -549,7 +825,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 
             // Bottom Glowing Golden CTA: Create New Account >
             Button(
-                onClick = { launchGoogleAuth() },
+                onClick = {
+                    isSignUpMode = true
+                    if (emailInput.isNotBlank() && passwordInput.length >= 6) {
+                        launchEmailAuth()
+                    } else {
+                        launchGoogleAuth()
+                    }
+                },
                 enabled = !isLoading,
                 shape = RoundedCornerShape(50),
                 border = BorderStroke(1.8.dp, Color(0xFFFFF2B2)),

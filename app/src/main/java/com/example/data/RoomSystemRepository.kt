@@ -413,18 +413,22 @@ class RoomSystemRepository(
         require(sender.coins >= totalCost) { "Not enough coins! Need $totalCost Star Coins." }
         val batch = db.batch()
         val newXp = sender.xp + (totalCost / 2L).coerceAtLeast(5L)
-        batch.update(
-            db.collection("users").document(uid),
-            mapOf(
-                "coins" to (sender.coins - totalCost),
-                "giftsSent" to (sender.giftsSent + totalCost),
-                "xp" to newXp,
-                "level" to maxOf(sender.level, calculateLevel(newXp).toLong()),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
+        val isSelfGift = recipientId.isBlank() || recipientId == uid
+        val safeTargetId = recipientId.ifBlank { uid }
+        val senderUpdates = mutableMapOf<String, Any>(
+            "coins" to (sender.coins - totalCost),
+            "giftsSent" to (sender.giftsSent + totalCost),
+            "xp" to newXp,
+            "level" to maxOf(sender.level, calculateLevel(newXp).toLong()),
+            "updatedAt" to FieldValue.serverTimestamp(),
         )
-        if (recipientId.isNotBlank() && recipientId != uid) {
-            val recipientRef = db.collection("users").document(recipientId)
+        if (isSelfGift) {
+            senderUpdates["giftsReceived"] = sender.giftsReceived + totalCost
+            senderUpdates["diamonds"] = sender.diamonds + totalCost
+        }
+        batch.update(db.collection("users").document(uid), senderUpdates)
+        if (!isSelfGift) {
+            val recipientRef = db.collection("users").document(safeTargetId)
             val recipientSnap = runCatching { recipientRef.get().await() }.getOrNull()
             if (recipientSnap != null && recipientSnap.exists()) {
                 val safeBump = totalCost.coerceAtMost(20_000L)
@@ -459,6 +463,8 @@ class RoomSystemRepository(
                 "text" to "sent $comboText to $recipientName!".take(240),
                 "giftName" to gift.name.take(40),
                 "giftCoins" to totalCost,
+                "recipientId" to safeTargetId.take(128),
+                "recipientName" to recipientName.take(40),
                 "createdAt" to FieldValue.serverTimestamp(),
             )
         )

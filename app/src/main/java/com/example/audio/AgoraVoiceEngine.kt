@@ -317,6 +317,12 @@ class AgoraVoiceEngine(context: Context) {
             if (raw.isBlank() || raw.startsWith("YOUR_", ignoreCase = true)) {
                 return null
             }
+            // Guard against accidentally pasting a 32-hex App Certificate instead of an RTC token (006/007...).
+            val looksLikeAppCertificate = raw.length == 32 && raw.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }
+            if (looksLikeAppCertificate) {
+                Log.w(TAG, "AGORA_TEMP_TOKEN looks like a 32-hex App Certificate rather than an RTC token; joining with null token (App ID mode).")
+                return null
+            }
             return raw
         }
 

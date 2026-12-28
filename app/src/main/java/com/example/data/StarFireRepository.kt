@@ -1395,22 +1395,25 @@ class StarFireRepository(
         val msgRef = roomRef.collection("messages").document()
         val logRef = senderRef.collection("gifts").document()
         return try {
-            val recipientSnap = if (recipientId != uid && recipientId.isNotBlank()) {
+            val isSelfGift = recipientId.isBlank() || recipientId == uid
+            val recipientSnap = if (!isSelfGift) {
                 db.collection("users").document(recipientId).get().await()
             } else null
 
             val batch = db.batch()
             val newSenderXp = sender.xp + (totalCost / 2L).coerceAtLeast(10L)
-            batch.update(
-                senderRef,
-                mapOf(
-                    "coins" to (sender.coins - totalCost),
-                    "giftsSent" to (sender.giftsSent + totalCost),
-                    "xp" to newSenderXp,
-                    "level" to maxOf(sender.level, calculateLevel(newSenderXp).toLong()),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val senderUpdates = mutableMapOf<String, Any>(
+                "coins" to (sender.coins - totalCost),
+                "giftsSent" to (sender.giftsSent + totalCost),
+                "xp" to newSenderXp,
+                "level" to maxOf(sender.level, calculateLevel(newSenderXp).toLong()),
+                "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (isSelfGift) {
+                senderUpdates["giftsReceived"] = sender.giftsReceived + totalCost
+                senderUpdates["diamonds"] = sender.diamonds + totalCost
+            }
+            batch.update(senderRef, senderUpdates)
             batch.update(
                 roomRef,
                 mapOf(
@@ -1430,6 +1433,8 @@ class StarFireRepository(
                     "text" to "sent $label to $recipientName (+$totalCost)",
                     "giftName" to gift.name.take(40),
                     "giftCoins" to totalCost,
+                    "recipientId" to recipientId.ifBlank { uid }.take(128),
+                    "recipientName" to recipientName.take(40),
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             )

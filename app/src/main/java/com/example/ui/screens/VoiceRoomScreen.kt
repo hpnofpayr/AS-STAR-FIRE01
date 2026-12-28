@@ -212,6 +212,7 @@ fun VoiceRoomScreen(
     var youtubeExpanded by remember { mutableStateOf(true) }
     var customBackdropUri by remember { mutableStateOf<Uri?>(null) }
     var seatActionTarget by remember { mutableStateOf<RoomSeat?>(null) }
+    var showSeatDiamonds by remember { mutableStateOf(true) }
     var showEndDialog by remember { mutableStateOf(false) }
 
     // Persistent Local Music Library + Shared Room Audio Player
@@ -519,7 +520,30 @@ fun VoiceRoomScreen(
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                // Compact Diamond Received Counter ON/OFF toggle pill
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (showSeatDiamonds) Color(0xCC2C1A00) else Color(0xBB1E1629),
+                    border = BorderStroke(1.dp, if (showSeatDiamonds) StarFireGold else Color.White.copy(alpha = 0.28f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            showSeatDiamonds = !showSeatDiamonds
+                            onShowMessage(if (showSeatDiamonds) "Seat Diamond Counter ON" else "Seat Diamond Counter Hidden")
+                        }
+                        .testTag("room_diamonds_toggle_button")
+                ) {
+                    Text(
+                        text = if (showSeatDiamonds) "💎 ON" else "💎 OFF",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (showSeatDiamonds) Color(0xFFFFE57F) else StarFireTextMuted,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                }
                 if (agoraState.isJoined) {
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = StageSurfaceGlass,
@@ -617,16 +641,8 @@ fun VoiceRoomScreen(
                     }
                 }
 
-                // Quick Room Media & Layout Toolbar (Music | YouTube | Seats | BG)
-                RoomMediaToolbar(
-                    musicPlaying = playback.isPlaying || room.musicPlaying,
-                    hasYouTube = room.youtubeVideoId.isNotBlank(),
-                    seatCount = activeSeatCount,
-                    onMusicClick = { showMusicDialog = true },
-                    onYouTubeClick = { showYouTubeDialog = true },
-                    onSeatsClick = { showSeatsDialog = true },
-                    onThemeClick = { showThemeDialog = true }
-                )
+                // Music, YouTube, Seats & BG controls live cleanly inside Toolbox (🧰 Tools)
+                // so the mic seats and Royal Throne sit right at the top of the stage!
 
                 // Now Playing Music Strip (persistent local/shared library or room-synced status)
                 val activeTitle = playback.activeTrack?.title.orEmpty()
@@ -665,6 +681,16 @@ fun VoiceRoomScreen(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 // Dynamic Gold 3D Circular Avatar Mic Seat Grid (4 / 6 / 8 / 9 / 12 / 16 seats — no Seat Open/Lock text!)
+                val seatDiamondsByUser = remember(messages) {
+                    val totals = mutableMapOf<String, Long>()
+                    messages.filter { it.msgType == MessageType.GIFT.name && it.giftCoins > 0L }.forEach { msg ->
+                        val key = msg.recipientId.ifBlank { msg.recipientName }
+                        if (key.isNotBlank()) {
+                            totals[key] = (totals[key] ?: 0L) + msg.giftCoins
+                        }
+                    }
+                    totals
+                }
                 val perRow = when (activeSeatCount) { 4 -> 2; 6, 9 -> 3; else -> 4 }
                 val seatRows = remember(fullSeats, perRow) { fullSeats.chunked(perRow) }
                 Column(
@@ -690,6 +716,12 @@ fun VoiceRoomScreen(
                                 val remoteSpeaking = agoraState.isJoined &&
                                     seat.occupantId.isNotBlank() &&
                                     AgoraVoiceEngine.toAgoraUid(seat.occupantId) in agoraState.activeSpeakerUids
+                                val seatReceived = when {
+                                    seat.occupantId.isNotBlank() ->
+                                        seatDiamondsByUser[seat.occupantId] ?: seatDiamondsByUser[seat.occupantName] ?: 0L
+                                    seat.seatIndex == 0L -> seatDiamondsByUser[room.hostId] ?: 0L
+                                    else -> 0L
+                                }
                                 VipGoldSeatTile(
                                     seat = seat,
                                     isMe = seat.occupantId == myUid,
@@ -700,6 +732,8 @@ fun VoiceRoomScreen(
                                         remoteSpeaking -> 0.45f
                                         else -> 0f
                                     },
+                                    receivedDiamonds = seatReceived,
+                                    showDiamonds = showSeatDiamonds,
                                     onClick = {
                                         val profile = userProfile ?: run {
                                             onShowMessage("Profile still syncing — try again in a second.")
@@ -1047,6 +1081,8 @@ fun VoiceRoomScreen(
                 hostId = room.hostId,
                 hostName = room.hostName,
                 occupiedSeats = seats.filter { it.isOccupied },
+                currentUserId = myUid,
+                currentUserName = userProfile.displayName,
                 disabledGiftIds = sysSettings.disabledGiftIds.toSet(),
                 onOpenRecharge = {
                     showGiftSheet = false
@@ -1076,6 +1112,12 @@ fun VoiceRoomScreen(
             RoomToolboxSheet(
                 isHost = isHost,
                 isModerator = isModerator,
+                showSeatDiamonds = showSeatDiamonds,
+                onToggleSeatDiamonds = {
+                    showSeatDiamonds = !showSeatDiamonds
+                    showToolboxSheet = false
+                    onShowMessage(if (showSeatDiamonds) "Seat Diamond Counter ON" else "Seat Diamond Counter Hidden")
+                },
                 onEditRoom = { showToolboxSheet = false; showEditRoomDialog = true },
                 onOpenSeats = { showToolboxSheet = false; showSeatsDialog = true },
                 onOpenOnlineUsers = { showToolboxSheet = false; showOnlineSheet = true },
@@ -1336,13 +1378,29 @@ fun VoiceRoomScreen(
                         Text(if (target.micMuted) "Unmute Mic" else "Mute Mic", color = StarFireCyan, fontWeight = FontWeight.Bold)
                     }
                 } else if (isHost) {
-                    TextButton(
-                        onClick = {
-                            viewModel.toggleSeatLock(target)
-                            seatActionTarget = null
+                    Row {
+                        if (!target.isOccupied && userProfile != null) {
+                            TextButton(
+                                onClick = {
+                                    if (roomSystemViewModel != null) {
+                                        roomSystemViewModel.atomicTakeSeat(target.roomId, target.seatIndex.toInt(), userProfile)
+                                    } else {
+                                        viewModel.takeSeat(target.seatIndex.toInt(), userProfile, seats)
+                                    }
+                                    seatActionTarget = null
+                                }
+                            ) {
+                                Text("Sit Here", color = StarFireGold, fontWeight = FontWeight.Black)
+                            }
                         }
-                    ) {
-                        Text(if (target.seatLocked) "Unlock Seat" else "Lock Seat", color = StarFireViolet, fontWeight = FontWeight.Bold)
+                        TextButton(
+                            onClick = {
+                                viewModel.toggleSeatLock(target)
+                                seatActionTarget = null
+                            }
+                        ) {
+                            Text(if (target.seatLocked) "Unlock Seat" else "Lock Seat", color = StarFireViolet, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             },
