@@ -88,7 +88,9 @@ class StarFireRepository(
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val emailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
-        val isOwnerEmail = emailLower == "asfsocialdreamhubpvtltd@gmail.com" || emailLower == "hpnofpayr@gmail.com"
+        val isVerifiedEmail = auth.currentUser?.isEmailVerified == true
+        val isOwnerEmail = isVerifiedEmail &&
+            (emailLower == "asfsocialdreamhubpvtltd@gmail.com" || emailLower == "hpnofpayr@gmail.com")
         val ownerReservedId = 100001L
         val firstRegularId = 100002L
         val docRef = db.collection("users").document(uid)
@@ -1454,12 +1456,14 @@ class StarFireRepository(
                 val curReceived = recipientSnap.getLong("giftsReceived") ?: 0L
                 val curDiamonds = recipientSnap.getLong("diamonds") ?: 0L
                 val curXp = recipientSnap.getLong("xp") ?: 0L
+                val safeBump = totalCost.coerceAtMost(500_000L)
+                val safeXp = (safeBump / 2L).coerceAtLeast(10L).coerceAtMost(500_000L)
                 batch.update(
                     recipientSnap.reference,
                     mapOf(
-                        "giftsReceived" to (curReceived + totalCost),
-                        "diamonds" to (curDiamonds + totalCost),
-                        "xp" to (curXp + (totalCost / 2L).coerceAtLeast(10L)),
+                        "giftsReceived" to (curReceived + safeBump),
+                        "diamonds" to (curDiamonds + safeBump),
+                        "xp" to (curXp + safeXp),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

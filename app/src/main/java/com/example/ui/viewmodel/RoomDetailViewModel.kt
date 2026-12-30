@@ -3,6 +3,8 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.audio.AgoraVoiceEngine
+import com.example.audio.AgoraVoiceState
 import com.example.data.GiftCatalogItem
 import com.example.data.MessageType
 import com.example.data.PartyRoom
@@ -32,6 +34,7 @@ class RoomDetailViewModel(
     private val repository: StarFireRepository,
     val roomId: String,
     val currentUserId: String,
+    private val voiceEngine: AgoraVoiceEngine? = null,
 ) : ViewModel() {
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -43,9 +46,21 @@ class RoomDetailViewModel(
     private val _floatingEmoji = MutableStateFlow<String?>(null)
     val floatingEmoji: StateFlow<String?> = _floatingEmoji.asStateFlow()
 
+    private val fallbackVoiceState = MutableStateFlow(
+        AgoraVoiceState(
+            isConfigured = AgoraVoiceEngine.isConfigured(),
+            statusText = if (AgoraVoiceEngine.isConfigured()) "Voice ready" else "Agora key pending"
+        )
+    )
+
+    /** Real-time Agora RTC voice connection, participant, speaker, and network quality state. */
+    val voiceState: StateFlow<AgoraVoiceState> = voiceEngine?.state ?: fallbackVoiceState.asStateFlow()
+
     private val seenGiftIds = mutableSetOf<String>()
     private val seenReactionIds = mutableSetOf<String>()
     private var hasInitializedMessages = false
+    private var lastSyncedSeat: RoomSeat? = null
+    private var lastHasMicPermission = false
 
     val roomState: StateFlow<UiState<PartyRoom?>> =
         repository.observeRoom(roomId)
@@ -100,6 +115,68 @@ class RoomDetailViewModel(
     init {
         viewModelScope.launch { repository.updateActiveCount(roomId, +1L) }
     }
+
+    // --- Agora Voice Channel Management (Lifecycle-Safe Inside ViewModel) ---
+
+    fun connectVoiceChannel(hasMicPermission: Boolean) {
+        lastHasMicPermission = hasMicPermission
+        val engine = voiceEngine ?: return
+        if (currentUserId.isBlank() || roomId.isBlank()) return
+        if (!voiceState.value.isConfigured) return
+        val seat = lastSyncedSeat
+        val isSeated = seat != null
+        val micLive = seat != null && !seat.micMuted
+        engine.joinRoom(
+            roomId = roomId,
+            userId = currentUserId,
+            asBroadcaster = isSeated && hasMicPermission,
+            muted = !micLive || !hasMicPermission
+        )
+    }
+
+    fun syncVoiceSeatAndMic(seat: RoomSeat?, hasMicPermission: Boolean) {
+        lastSyncedSeat = seat
+        lastHasMicPermission = hasMicPermission
+        val engine = voiceEngine ?: return
+        val isSeated = seat != null
+        val micLive = seat != null && !seat.micMuted
+        val canBroadcast = isSeated && hasMicPermission
+        engine.applyRoleAndMute(asBroadcaster = canBroadcast, muted = !micLive || !hasMicPermission)
+    }
+
+    fun toggleSpeakerphone() {
+        val engine = voiceEngine ?: return
+        val speakerOn = engine.toggleSpeakerphone()
+        _events.tryEmit(if (speakerOn) "Speakerphone ON" else "Earpiece ON")
+    }
+
+    fun toggleDeafen() {
+        val engine = voiceEngine ?: return
+        val deafened = engine.toggleDeafen()
+        _events.tryEmit(if (deafened) "Room audio muted" else "Room audio restored")
+    }
+
+    fun retryVoiceConnection(hasMicPermission: Boolean) {
+        lastHasMicPermission = hasMicPermission
+        val engine = voiceEngine ?: return
+        engine.clearError()
+        if (!voiceState.value.isConfigured) {
+            _events.tryEmit("Add AGORA_APP_ID in AI Studio Secrets to enable live voice.")
+            return
+        }
+        engine.retryJoin(roomId = roomId, userId = currentUserId)
+        _events.tryEmit("Reconnecting HD voice…")
+    }
+
+    fun consumeVoiceError() {
+        voiceEngine?.clearError()
+    }
+
+    fun disconnectVoiceChannel() {
+        voiceEngine?.leaveRoom()
+    }
+
+    // --- Live Room Effects & Chat ---
 
     private fun showGiftBanner(message: RoomMessage) {
         _activeGiftBanner.value = message
@@ -169,12 +246,18 @@ class RoomDetailViewModel(
             val previousSeat = currentSeats.firstOrNull { it.occupantId == currentUserId && it.seatIndex.toInt() != seatIndex }
             if (previousSeat != null) repository.leaveSeat(roomId, previousSeat.seatIndex.toInt())
             repository.takeSeat(roomId, seatIndex, profile)
-                .onSuccess { _events.tryEmit("You took Mic Seat ${seatIndex + 1}") }
+                .onSuccess {
+                    voiceEngine?.applyRoleAndMute(asBroadcaster = lastHasMicPermission, muted = true)
+                    _events.tryEmit("You took Mic Seat ${seatIndex + 1}")
+                }
                 .onFailure { _events.tryEmit(friendlyFirestoreMessage(it, "Could not take seat")) }
         }
     }
 
     fun leaveSeat(seatIndex: Int) {
+        // Immediately demote to audience on Agora before Firestore finishes
+        voiceEngine?.applyRoleAndMute(asBroadcaster = false, muted = true)
+        lastSyncedSeat = null
         viewModelScope.launch {
             repository.leaveSeat(roomId, seatIndex)
                 .onFailure { _events.tryEmit(friendlyFirestoreMessage(it, "Could not leave seat")) }
@@ -183,6 +266,11 @@ class RoomDetailViewModel(
 
     fun toggleMic(seat: RoomSeat) {
         val nextMuted = !seat.micMuted
+        // Optimistic instant Agora mic mute/unmute for zero latency
+        voiceEngine?.applyRoleAndMute(
+            asBroadcaster = lastHasMicPermission,
+            muted = nextMuted || !lastHasMicPermission
+        )
         viewModelScope.launch {
             repository.setSeatMicState(roomId, seat.seatIndex.toInt(), nextMuted, !nextMuted)
                 .onFailure { _events.tryEmit(friendlyFirestoreMessage(it, "Mic toggle failed")) }
@@ -263,6 +351,7 @@ class RoomDetailViewModel(
     }
 
     fun endRoom(onEnded: () -> Unit) {
+        disconnectVoiceChannel()
         viewModelScope.launch {
             repository.endRoom(roomId)
                 .onSuccess {
@@ -274,12 +363,18 @@ class RoomDetailViewModel(
     }
 
     fun leaveRoom() {
+        disconnectVoiceChannel()
         val currentSeats = (seatsState.value as? UiState.Success)?.data.orEmpty()
         val mySeat = currentSeats.firstOrNull { it.occupantId == currentUserId }
         viewModelScope.launch {
             if (mySeat != null && mySeat.seatIndex != 0L) repository.leaveSeat(roomId, mySeat.seatIndex.toInt())
             repository.updateActiveCount(roomId, -1L)
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceEngine?.release()
     }
 
     companion object {

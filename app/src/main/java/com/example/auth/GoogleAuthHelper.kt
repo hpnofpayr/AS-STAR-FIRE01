@@ -92,6 +92,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.example.security.AuthRateLimiter
 import com.example.ui.theme.StarFireCoral
 import com.example.ui.theme.StarFireCyan
 import com.example.ui.theme.StarFireFlame
@@ -244,6 +245,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     var isSignUpMode by remember { mutableStateOf(false) }
 
     val copy = loginCopyFor(selectedLanguage)
+    val rateLimiter = remember(context) { AuthRateLimiter.fromContext(context) }
 
     fun launchEmailAuth() {
         if (!acceptedTerms) {
@@ -263,6 +265,13 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             infoText = null
             return
         }
+        val limitKey = if (isSignUpMode) "email_signup" else "email_login"
+        val limitCheck = rateLimiter.checkAllowed(limitKey, AuthRateLimiter.MAX_LOGIN_ATTEMPTS)
+        if (!limitCheck.allowed) {
+            errorText = limitCheck.message
+            infoText = null
+            return
+        }
         autoSignInJob?.cancel()
         autoSignInJob = null
         errorText = null
@@ -278,6 +287,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     }
                 }
                 if (res != null) {
+                    rateLimiter.reset(limitKey)
                     if (isSignUpMode) {
                         runCatching { res.user?.sendEmailVerification()?.await() }
                     }
@@ -290,16 +300,22 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FirebaseAuthException) {
+                val afterFail = rateLimiter.recordFailure(limitKey, AuthRateLimiter.MAX_LOGIN_ATTEMPTS)
                 isLoading = false
-                errorText = when (e.errorCode) {
-                    "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" -> "Incorrect email or password."
-                    "ERROR_USER_NOT_FOUND" -> "No account found for this email. Switch to Sign Up to create one."
+                errorText = if (!afterFail.allowed) {
+                    afterFail.message
+                } else when (e.errorCode) {
+                    "ERROR_WRONG_PASSWORD", "ERROR_INVALID_CREDENTIAL" ->
+                        "Incorrect email or password. (${afterFail.remainingAttempts} attempt(s) left)"
+                    "ERROR_USER_NOT_FOUND" ->
+                        "Incorrect email or password. (${afterFail.remainingAttempts} attempt(s) left)"
                     "ERROR_EMAIL_ALREADY_IN_USE" -> "This email is already registered. Switch to Sign In."
                     "ERROR_OPERATION_NOT_ALLOWED" -> "Enable Email/Password sign-in inside Firebase Console → Authentication → Sign-in method."
                     "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and try again."
                     else -> e.localizedMessage ?: "Authentication failed (${e.errorCode})."
                 }
             } catch (e: Exception) {
+                rateLimiter.recordFailure(limitKey, AuthRateLimiter.MAX_LOGIN_ATTEMPTS)
                 isLoading = false
                 errorText = e.localizedMessage ?: "Email sign-in failed. Please try again."
             }
@@ -310,6 +326,12 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
         val email = emailInput.trim()
         if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
             errorText = copy.invalidEmailMsg
+            infoText = null
+            return
+        }
+        val resetLimit = rateLimiter.recordResetOrOtpRequest("password_reset")
+        if (!resetLimit.allowed) {
+            errorText = resetLimit.message
             infoText = null
             return
         }

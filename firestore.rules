@@ -156,7 +156,7 @@ service cloud.firestore {
              data.msgType in ['CHAT', 'GIFT', 'SYSTEM', 'GAME', 'REACTION'] &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 240 &&
              (!('giftName' in data) || (data.giftName is string && data.giftName.size() <= 40)) &&
-             (!('giftCoins' in data) || (data.giftCoins is int && data.giftCoins >= 0 && data.giftCoins <= 100000)) &&
+             (!('giftCoins' in data) || (data.giftCoins is int && data.giftCoins >= 0 && data.giftCoins <= 500000)) &&
              (!('recipientId' in data) || (data.recipientId is string && data.recipientId.size() <= 128)) &&
              (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 40));
     }
@@ -285,7 +285,7 @@ service cloud.firestore {
                              incoming().giftsReceived == existing().giftsReceived ||
                              (
                                incoming().giftsReceived > existing().giftsReceived &&
-                               incoming().giftsReceived <= existing().giftsReceived + 20000 &&
+                               incoming().giftsReceived <= existing().giftsReceived + 500000 &&
                                (incoming().giftsReceived - existing().giftsReceived) <= (existing().coins - incoming().coins)
                              )
                            ) &&
@@ -298,13 +298,13 @@ service cloud.firestore {
                            request.auth.uid != userId &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['giftsReceived', 'diamonds', 'xp', 'updatedAt']) &&
                            incoming().giftsReceived > existing().giftsReceived &&
-                           incoming().giftsReceived <= existing().giftsReceived + 20000 &&
+                           incoming().giftsReceived <= existing().giftsReceived + 500000 &&
                            (!('diamonds' in incoming()) || (
                              incoming().diamonds >= ('diamonds' in existing() ? existing().diamonds : 0) &&
-                             incoming().diamonds <= ('diamonds' in existing() ? existing().diamonds : 0) + 20000
+                             incoming().diamonds <= ('diamonds' in existing() ? existing().diamonds : 0) + 500000
                            )) &&
                            incoming().xp >= existing().xp &&
-                           incoming().xp <= existing().xp + 20000
+                           incoming().xp <= existing().xp + 500000
                          ) ||
                          (
                            isAdmin() &&
@@ -423,7 +423,7 @@ service cloud.firestore {
                          (
                            incoming().diff(existing()).affectedKeys().hasOnly(['totalGiftValue', 'updatedAt']) &&
                            incoming().totalGiftValue > existing().totalGiftValue &&
-                           incoming().totalGiftValue <= existing().totalGiftValue + 20000
+                           incoming().totalGiftValue <= existing().totalGiftValue + 500000
                          ) ||
                          // Participant updates PK cheer vote score
                          (
@@ -556,6 +556,8 @@ service cloud.firestore {
                          (
                            incoming().ownerId == request.auth.uid &&
                            incoming().status == 'PENDING' &&
+                           (!('isOfficial' in incoming()) || incoming().isOfficial == false) &&
+                           (!('ordersLast3Days' in incoming()) || incoming().ordersLast3Days == 0) &&
                            incoming().keys().hasAll(['ownerId', 'name', 'region', 'contactType', 'contactHandle', 'minPackCoins', 'status', 'createdAt', 'updatedAt']) &&
                            isRecentTimestamp(incoming().createdAt) &&
                            isRecentTimestamp(incoming().updatedAt) &&
@@ -578,6 +580,8 @@ service cloud.firestore {
                            incoming().ownerId == existing().ownerId &&
                            incoming().status == existing().status &&
                            incoming().createdAt == existing().createdAt &&
+                           (!('isOfficial' in incoming()) || incoming().isOfficial == ('isOfficial' in existing() ? existing().isOfficial : false)) &&
+                           (!('ordersLast3Days' in incoming()) || incoming().ordersLast3Days == ('ordersLast3Days' in existing() ? existing().ordersLast3Days : 0)) &&
                            isValidReseller(incoming())
                          ) ||
                          (
@@ -772,10 +776,30 @@ service cloud.firestore {
 
     match /family_members/{docId} {
       allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(docId) && incoming().userId == request.auth.uid;
-      allow update: if isSignedIn() && isValidId(docId);
+      allow create: if isSignedIn() && isValidId(docId) && incoming().userId == request.auth.uid &&
+                       incoming().role in ['LEADER', 'MEMBER'] &&
+                       (incoming().role == 'MEMBER' ||
+                        getAfter(/databases/$(database)/documents/families/$(incoming().familyId)).data.leaderId == request.auth.uid);
+      allow update: if isSignedIn() && isValidId(docId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().familyId == existing().familyId &&
+                       (
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'contribution']) &&
+                           incoming().contribution >= existing().contribution
+                         ) ||
+                         (
+                           get(/databases/$(database)/documents/families/$(existing().familyId)).data.leaderId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['role']) &&
+                           incoming().role in ['LEADER', 'CO_LEADER', 'ELDER', 'MEMBER']
+                         ) ||
+                         isAdmin()
+                       );
       allow delete: if isSignedIn() && isValidId(docId) &&
-                       (existing().userId == request.auth.uid || isAdmin());
+                       (existing().userId == request.auth.uid ||
+                        get(/databases/$(database)/documents/families/$(existing().familyId)).data.leaderId == request.auth.uid ||
+                        isAdmin());
     }
 
     match /family_contributions/{docId} {
@@ -794,14 +818,24 @@ service cloud.firestore {
 
     // --- CP Requests & Relationships ---
     match /cp_requests/{reqId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isSignedIn() &&
+                          (resource.data.fromUserId == request.auth.uid ||
+                           resource.data.toUserId == request.auth.uid ||
+                           isAdmin());
       allow create: if isSignedIn() && isValidId(reqId) &&
                        incoming().fromUserId == request.auth.uid &&
                        incoming().toUserId != request.auth.uid &&
                        incoming().status == 'PENDING';
       allow update: if isSignedIn() && isValidId(reqId) &&
-                       (existing().toUserId == request.auth.uid || existing().fromUserId == request.auth.uid) &&
-                       incoming().status in ['ACCEPTED', 'REJECTED', 'CANCELLED'];
+                       incoming().fromUserId == existing().fromUserId &&
+                       incoming().toUserId == existing().toUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       existing().status == 'PENDING' &&
+                       (
+                         (existing().toUserId == request.auth.uid && incoming().status in ['ACCEPTED', 'REJECTED']) ||
+                         (existing().fromUserId == request.auth.uid && incoming().status == 'CANCELLED')
+                       );
       allow delete: if isSignedIn() && isValidId(reqId) && existing().fromUserId == request.auth.uid;
     }
 
@@ -865,13 +899,24 @@ service cloud.firestore {
     }
 
     match /friend_requests/{reqId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isSignedIn() &&
+                          (resource.data.fromUserId == request.auth.uid ||
+                           resource.data.toUserId == request.auth.uid ||
+                           isAdmin());
       allow create: if isSignedIn() && isValidId(reqId) &&
                        incoming().fromUserId == request.auth.uid &&
                        incoming().toUserId != request.auth.uid &&
                        incoming().status == 'PENDING';
       allow update: if isSignedIn() && isValidId(reqId) &&
-                       (existing().toUserId == request.auth.uid || existing().fromUserId == request.auth.uid);
+                       incoming().fromUserId == existing().fromUserId &&
+                       incoming().toUserId == existing().toUserId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+                       existing().status == 'PENDING' &&
+                       (
+                         (existing().toUserId == request.auth.uid && incoming().status in ['ACCEPTED', 'REJECTED']) ||
+                         (existing().fromUserId == request.auth.uid && incoming().status == 'CANCELLED')
+                       );
       allow delete: if isSignedIn() && isValidId(reqId) && existing().fromUserId == request.auth.uid;
     }
 
@@ -884,9 +929,13 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(msgId) &&
                        incoming().senderId == request.auth.uid &&
                        incoming().receiverId is string && incoming().receiverId.size() >= 1 &&
+                       incoming().receiverId != request.auth.uid &&
                        incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 400;
       allow update: if isSignedIn() && isValidId(msgId) &&
-                       (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid);
+                       (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid) &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().receiverId == existing().receiverId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['reaction', 'read', 'readAt']);
       allow delete: if isSignedIn() && isValidId(msgId) &&
                        (existing().senderId == request.auth.uid || isAdmin());
     }
@@ -899,8 +948,11 @@ service cloud.firestore {
                            isAdmin());
       allow create: if isSignedIn() && isValidId(notifId) &&
                        ((incoming().userId == 'ALL' && isAdmin()) ||
-                        (incoming().userId != 'ALL' && incoming().type != 'OFFICIAL'));
-      allow update: if isSignedIn() && isValidId(notifId) && existing().userId == request.auth.uid;
+                        (incoming().userId != 'ALL' && incoming().type != 'OFFICIAL' &&
+                         ('senderId' in incoming()) && incoming().senderId == request.auth.uid));
+      allow update: if isSignedIn() && isValidId(notifId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if isSignedIn() && isValidId(notifId) && (existing().userId == request.auth.uid || isAdmin());
     }
 
@@ -914,23 +966,54 @@ service cloud.firestore {
     // --- Audio Room System Collections ---
     match /room_members/{memberId} {
       allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(memberId) && incoming().userId == request.auth.uid;
-      allow update: if isSignedIn() && isValidId(memberId);
+      allow create: if isSignedIn() && isValidId(memberId) && incoming().userId == request.auth.uid &&
+                       (incoming().role != 'HOST' ||
+                        get(/databases/$(database)/documents/rooms/$(incoming().roomId)).data.hostId == request.auth.uid ||
+                        isAdmin());
+      allow update: if isSignedIn() && isValidId(memberId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().roomId == existing().roomId &&
+                       (
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['online', 'muted', 'displayName', 'avatarUrl', 'updatedAt'])
+                         ) ||
+                         (
+                           get(/databases/$(database)/documents/rooms/$(existing().roomId)).data.hostId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'online', 'role', 'updatedAt'])
+                         ) ||
+                         isAdmin()
+                       );
       allow delete: if isSignedIn() && isValidId(memberId) && (existing().userId == request.auth.uid || isAdmin());
     }
 
     match /room_seat_sessions/{userId} {
-      allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidId(userId) && incoming().userId == request.auth.uid;
-      allow delete: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId) && isValidId(userId) && incoming().userId == request.auth.uid;
+      allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId);
     }
 
     match /room_invitations/{inviteId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(inviteId) && incoming().fromUserId == request.auth.uid;
+      allow get, list: if isSignedIn() &&
+                          (resource.data.fromUserId == request.auth.uid ||
+                           resource.data.toUserId == request.auth.uid ||
+                           isAdmin());
+      allow create: if isSignedIn() && isValidId(inviteId) &&
+                       incoming().fromUserId == request.auth.uid &&
+                       incoming().toUserId != request.auth.uid &&
+                       incoming().status == 'PENDING';
       allow update: if isSignedIn() && isValidId(inviteId) &&
-                       (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid || isAdmin());
+                       incoming().fromUserId == existing().fromUserId &&
+                       incoming().toUserId == existing().toUserId &&
+                       incoming().roomId == existing().roomId &&
+                       incoming().seatIndex == existing().seatIndex &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+                       (
+                         (existing().toUserId == request.auth.uid && incoming().status in ['ACCEPTED', 'REJECTED']) ||
+                         (existing().fromUserId == request.auth.uid && incoming().status == 'CANCELLED') ||
+                         isAdmin()
+                       );
       allow delete: if isSignedIn() && isValidId(inviteId) &&
                        (existing().fromUserId == request.auth.uid || existing().toUserId == request.auth.uid || isAdmin());
     }
@@ -978,15 +1061,14 @@ service cloud.firestore {
     }
 
     match /game_transactions/{txId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn() && isValidId(txId) && incoming().userId == request.auth.uid;
       allow update, delete: if false;
     }
 
     match /room_rankings/{rankId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidId(rankId);
-      allow delete: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(rankId);
     }
 
     match /room_announcements/{annId} {

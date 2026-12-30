@@ -85,9 +85,12 @@ import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import coil.Coil
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val SettingsGold = Color(0xFFE5B53A)
@@ -463,7 +466,25 @@ internal fun ProfileSettingsDialog(
                             }
                             HorizontalDivider(color = Color(0xFFF5E6B8))
                             SettingsLinkRow(Icons.Rounded.CleaningServices, "Clear Cache", "Free temporary data", "settings_clear_cache") {
-                                onShowMessage("Cache cleared successfully.")
+                                scope.launch {
+                                    val freedKb = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            Coil.imageLoader(context).memoryCache?.clear()
+                                            @Suppress("OPT_IN_USAGE")
+                                            Coil.imageLoader(context).diskCache?.clear()
+                                            val before = dirSizeBytes(context.cacheDir)
+                                            context.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+                                            val after = dirSizeBytes(context.cacheDir)
+                                            ((before - after).coerceAtLeast(0L)) / 1024L
+                                        }.getOrDefault(0L)
+                                    }
+                                    val label = if (freedKb >= 1024L) {
+                                        "Cache cleared (${String.format("%.1f", freedKb / 1024.0)} MB freed)."
+                                    } else {
+                                        "Cache cleared ($freedKb KB freed)."
+                                    }
+                                    onShowMessage(label)
+                                }
                             }
                         }
                     }
@@ -689,4 +710,10 @@ private fun SettingsLinkRow(
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Color(0xFFC59318))
     }
+}
+
+private fun dirSizeBytes(dir: java.io.File?): Long {
+    if (dir == null || !dir.exists()) return 0L
+    if (dir.isFile) return dir.length()
+    return dir.listFiles()?.sumOf { dirSizeBytes(it) } ?: 0L
 }

@@ -287,6 +287,7 @@ private fun StarFireAppRoot() {
                 localDeviceId = deps.localDeviceId,
                 currentUserId = user.uid,
                 currentUserEmail = user.email.orEmpty(),
+                isEmailVerified = user.isEmailVerified,
                 initialDisplayName = user.displayName ?: "Star Guest",
                 initialAvatarUrl = user.photoUrl?.toString().orEmpty(),
             )
@@ -301,14 +302,15 @@ private fun AuthenticatedStarFireApp(
     localDeviceId: String,
     currentUserId: String,
     currentUserEmail: String,
+    isEmailVerified: Boolean,
     initialDisplayName: String,
     initialAvatarUrl: String,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val isSuperAdmin = remember(currentUserEmail) {
-        currentUserEmail.trim().lowercase() in OWNER_ADMIN_EMAILS
+    val isSuperAdmin = remember(currentUserEmail, isEmailVerified) {
+        isEmailVerified && currentUserEmail.trim().lowercase() in OWNER_ADMIN_EMAILS
     }
 
     val mainViewModel: StarFireViewModel = viewModel(
@@ -492,8 +494,10 @@ private fun AuthenticatedStarFireApp(
         }
     }
 
-    if (activeRoomId != null) {
-        val roomId = activeRoomId!!
+    val currentRoomId = activeRoomId
+    val currentSubScreen = activeProfileSubScreen
+    if (currentRoomId != null) {
+        val roomId = currentRoomId
         key(roomId) {
             val roomViewModel: RoomDetailViewModel = viewModel(
                 key = "${currentUserId}_room_$roomId",
@@ -503,6 +507,7 @@ private fun AuthenticatedStarFireApp(
                             repository = StarFireRepository(firestoreDb),
                             roomId = roomId,
                             currentUserId = currentUserId,
+                            voiceEngine = com.example.audio.AgoraVoiceEngine(context.applicationContext),
                         )
                     }
                 }
@@ -534,8 +539,8 @@ private fun AuthenticatedStarFireApp(
                 )
             }
         }
-    } else if (activeProfileSubScreen != null) {
-        val subScreen = activeProfileSubScreen!!
+    } else if (currentSubScreen != null) {
+        val subScreen = currentSubScreen
         Scaffold(
             containerColor = StarFireBg,
             snackbarHost = {

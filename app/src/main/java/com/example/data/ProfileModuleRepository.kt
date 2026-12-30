@@ -10,6 +10,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -577,19 +578,31 @@ class ProfileModuleRepository(
     }
 
     // --- CP Relationship Module (Only 1 active CP per user) ---
-    fun observeCpRequests(userId: String): Flow<List<CpRequestRecord>> =
-        db.collection("cp_requests")
-            .limit(60)
+    fun observeCpRequests(userId: String): Flow<List<CpRequestRecord>> {
+        val sentFlow = db.collection("cp_requests")
+            .whereEqualTo("fromUserId", userId)
+            .limit(30)
             .snapshots()
-            .map { snap ->
-                snap.toObjects(CpRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.fromUserId == userId || it.toUserId == userId }
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
+            .map { snap -> snap.toObjects(CpRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
             .catch { error ->
                 if (error is CancellationException) throw error
                 emit(emptyList())
             }
+        val receivedFlow = db.collection("cp_requests")
+            .whereEqualTo("toUserId", userId)
+            .limit(30)
+            .snapshots()
+            .map { snap -> snap.toObjects(CpRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+        return combine(sentFlow, receivedFlow) { sent, received ->
+            (sent + received)
+                .distinctBy { it.id }
+                .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+        }
+    }
 
     fun observeCpRelationships(): Flow<List<CpRelationshipRecord>> =
         db.collection("cp_relationships")

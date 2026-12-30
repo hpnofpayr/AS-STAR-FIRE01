@@ -1,21 +1,23 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Hardened R8 / ProGuard rules for AS Star Fire
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Strip verbose/debug/info logs from release builds so runtime details are never leaked
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Hide original source file names in obfuscated stack traces
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Preserve Firestore data models annotated with @Keep
+-keep @androidx.annotation.Keep class * { *; }
+
+# Keep Agora native voice SDK bindings intact
+-keep class io.agora.** { *; }
+-dontwarn io.agora.**
+
+# Keep ML Kit face detection bindings intact
+-keep class com.google.mlkit.** { *; }
+-dontwarn com.google.mlkit.**

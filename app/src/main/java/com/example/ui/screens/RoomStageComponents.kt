@@ -128,7 +128,7 @@ fun RivaLiveRoomHeader(
             Spacer(modifier = Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = room?.title ?: "RIVA LIVE Audio Room",
+                    text = room?.title ?: "AS Star Fire Audio Room",
                     style = MaterialTheme.typography.titleSmall,
                     color = VipGoldHighlight,
                     fontWeight = FontWeight.Black,

@@ -310,7 +310,12 @@ fun RoomRankingsSheet(
                     items(ranked.indices.toList()) { idx ->
                         val m = ranked[idx]
                         val medal = when (idx) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "#${idx + 1}" }
-                        val score = (m.wealthLevel + m.charmLevel) * 100L * (if (period == RankingPeriod.DAILY) 1L else if (period == RankingPeriod.WEEKLY) 7L else 30L)
+                        val factor = when (period) { RankingPeriod.DAILY -> 1L; RankingPeriod.WEEKLY -> 7L; RankingPeriod.MONTHLY -> 30L }
+                        val score = when (rType) {
+                            RoomRankingType.CHARM -> m.charmLevel * 100L * factor
+                            RoomRankingType.WEALTH, RoomRankingType.SENDER -> m.wealthLevel * 120L * factor
+                            else -> (m.wealthLevel + m.charmLevel) * 100L * factor
+                        }
                         Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF1B1308), border = BorderStroke(1.dp, VipGoldDeep)) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(8.dp)) {
                                 Text(medal, fontSize = 14.sp, color = VipGoldHighlight, fontWeight = FontWeight.Black, modifier = Modifier.width(34.dp))

@@ -5,9 +5,17 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -16,7 +24,7 @@ jobs:
       - name: Verify Firebase config is present
         run: |
           if [ ! -f app/google-services.json ]; then
-            echo "ERROR: app/google-services.json is missing! Sync/upload app/google-services.json to GitHub before building."
+            echo "ERROR: app/google-services.json is missing! Push app/google-services.json to GitHub before building."
             exit 1
           fi
           grep -q "gen-lang-client-0846222844" app/google-services.json || {
@@ -25,24 +33,88 @@ jobs:
           }
           echo "Verified app/google-services.json"
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Set up Android SDK (API 37) and accept licenses
+        shell: bash
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          # Find existing sdkmanager or install latest commandlinetools cleanly (no broken setup-android@v3)
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            FOUND="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)"
+            if [ -n "$FOUND" ]; then
+              SDKMANAGER="$FOUND"
+            fi
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Installing Android command-line tools..."
+            TMP_ZIP="/tmp/cmdline-tools.zip"
+            curl -fsSL -o "$TMP_ZIP" "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            rm -rf "$SDK_ROOT/cmdline-tools/latest" /tmp/cmdline-extract
+            mkdir -p "$SDK_ROOT/cmdline-tools" /tmp/cmdline-extract
+            unzip -q "$TMP_ZIP" -d /tmp/cmdline-extract
+            mv /tmp/cmdline-extract/cmdline-tools "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$TMP_ZIP" /tmp/cmdline-extract
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            chmod +x "$SDKMANAGER"
+          fi
+
+          echo "Using sdkmanager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          # Accept all Android SDK licenses safely (avoid SIGPIPE from `yes` failing pipefail)
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          set -o pipefail
+
+          # Install platform-tools + Android API 37 (matches compileSdk = release(37) / targetSdk = 37)
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
+          if "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0"; then
+            echo "Installed platforms;android-37.0"
+          elif "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"; then
+            echo "Installed platforms;android-37"
+          else
+            echo "Checking available API 37 platforms..."
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list | grep -i "android-37" || true
+            exit 1
+          fi
+
+          if "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;37.0.0"; then
+            echo "Installed build-tools;37.0.0"
+          else
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;36.0.0"
+            echo "Installed build-tools;36.0.0 fallback"
+          fi
+
+          echo "Installed SDK platforms:"
+          ls -1 "$SDK_ROOT/platforms"
+          echo "Installed build-tools:"
+          ls -1 "$SDK_ROOT/build-tools"
 
       - name: Restore debug keystore (matches Firebase SHA-1)
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-            echo "Restored debug.keystore matching Firebase SHA-1"
-          else
+          if [ ! -f debug.keystore.base64 ]; then
             echo "ERROR: debug.keystore.base64 not found! Do NOT use keytool -genkeypair or Google Sign-In will fail."
             exit 1
           fi
+          tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          test -s debug.keystore
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
+          echo "Restored and verified debug.keystore matching Firebase SHA-1"
 
       - name: Configure Agora voice credentials from GitHub Secrets
         env:
@@ -50,9 +122,13 @@ jobs:
           AGORA_TEMP_TOKEN: ${{ secrets.AGORA_TEMP_TOKEN }}
         run: |
           if [ -n "$AGORA_APP_ID" ]; then
-            echo "AGORA_APP_ID=$AGORA_APP_ID" > .env
+            printf 'AGORA_APP_ID=%s\n' "$AGORA_APP_ID" > .env
             if [ -n "$AGORA_TEMP_TOKEN" ]; then
-              echo "AGORA_TEMP_TOKEN=$AGORA_TEMP_TOKEN" >> .env
+              if printf '%s' "$AGORA_TEMP_TOKEN" | grep -Eq '^[0-9a-fA-F]{32}$'; then
+                echo "WARNING: AGORA_TEMP_TOKEN looks like a 32-hex private App Certificate. Skipping it so it is NOT bundled in the APK."
+              else
+                printf 'AGORA_TEMP_TOKEN=%s\n' "$AGORA_TEMP_TOKEN" >> .env
+              fi
             fi
             echo "Configured Agora credentials from GitHub Secrets"
           else
@@ -60,23 +136,33 @@ jobs:
           fi
 
       - name: Prepare Gradle wrapper
-        run: chmod +x gradlew
+        run: |
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar || {
+            echo "ERROR: gradle/wrapper/gradle-wrapper.jar is missing!"
+            exit 1
+          }
+
+      - name: Run security unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.SecurityHardeningTest" --no-daemon -Dorg.gradle.jvmargs="-Xmx2g -Dfile.encoding=UTF-8"
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Verify Firebase resources were bundled in APK
         run: |
-          RES_FILE="app/build/generated/res/processDebugGoogleServices/values/values.xml"
-          if [ ! -f "$RES_FILE" ] || ! grep -q "google_app_id" "$RES_FILE"; then
+          RES_FILE="$(find app/build/generated -path '*GoogleServices*' -name 'values.xml' -type f 2>/dev/null | head -n 1 || true)"
+          if [ -z "$RES_FILE" ] || ! grep -q "google_app_id" "$RES_FILE"; then
             echo "ERROR: Firebase google_app_id was not generated into the APK!"
             exit 1
           fi
-          echo "Confirmed Firebase google_app_id is bundled in APK"
+          echo "Confirmed Firebase google_app_id is bundled in APK ($RES_FILE)"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AS-Star-Fire-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 14
           if-no-files-found: error

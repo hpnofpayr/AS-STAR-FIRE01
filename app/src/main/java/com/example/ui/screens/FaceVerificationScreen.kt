@@ -279,14 +279,17 @@ fun FaceVerificationScreen(
                 }
 
                 outcome != null -> {
-                    FaceResultCard(
-                        outcome = outcome!!,
-                        onContinue = {
-                            val ok = outcome as? FaceVerifyOutcome.Verified
-                            if (ok != null) onVerifiedSuccess(ok) else onBack()
-                        },
-                        onRetry = ::resetScanner
-                    )
+                    val currentOutcome = outcome
+                    if (currentOutcome != null) {
+                        FaceResultCard(
+                            outcome = currentOutcome,
+                            onContinue = {
+                                val ok = currentOutcome as? FaceVerifyOutcome.Verified
+                                if (ok != null) onVerifiedSuccess(ok) else onBack()
+                            },
+                            onRetry = ::resetScanner
+                        )
+                    }
                 }
 
                 else -> {

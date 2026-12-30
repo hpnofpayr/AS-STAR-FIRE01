@@ -389,10 +389,14 @@ fun RoomYouTubePlayerCard(
                                     cacheMode = WebSettings.LOAD_DEFAULT
                                     allowFileAccess = false
                                     allowContentAccess = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 }
                                 webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                        val host = request?.url?.host?.lowercase().orEmpty()
+                                        val uri = request?.url ?: return true
+                                        val scheme = uri.scheme?.lowercase().orEmpty()
+                                        val host = uri.host?.lowercase().orEmpty()
+                                        if (scheme != "https") return true
                                         return host !in setOf(
                                             "www.youtube-nocookie.com",
                                             "www.youtube.com",

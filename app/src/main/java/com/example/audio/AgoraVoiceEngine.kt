@@ -13,32 +13,49 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+enum class VoiceNetworkQuality {
+    UNKNOWN,
+    EXCELLENT,
+    GOOD,
+    FAIR,
+    POOR,
+}
+
 data class AgoraVoiceState(
     val isConfigured: Boolean = false,
+    val isConnecting: Boolean = false,
     val isJoined: Boolean = false,
     val isBroadcaster: Boolean = false,
     val isMuted: Boolean = true,
+    val isDeafened: Boolean = false,
     val speakerphoneOn: Boolean = true,
+    val channelName: String = "",
     val localUid: Int = 0,
-    val remoteUserCount: Int = 0,
+    val remoteUserUids: Set<Int> = emptySet(),
+    val remoteMutedUids: Set<Int> = emptySet(),
     val activeSpeakerUids: Set<Int> = emptySet(),
     val localAudioLevel: Float = 0f,
+    val networkQuality: VoiceNetworkQuality = VoiceNetworkQuality.UNKNOWN,
     val statusText: String = "",
     val errorMessage: String? = null,
-)
+) {
+    val remoteUserCount: Int get() = remoteUserUids.size
+    val totalParticipantCount: Int get() = if (isJoined) remoteUserUids.size + 1 else 0
+}
 
 /**
- * Wrapper around Agora Voice SDK (RTC v4) for real-time audio room voice chat.
+ * Thread-safe wrapper around Agora Voice SDK (RTC v4) for real-time audio party rooms.
  * Reads credentials strictly from BuildConfig (configured via AI Studio Secrets / .env).
- * Never crashes if AGORA_APP_ID is left as a placeholder or native libs fail to initialize.
+ * Owned by RoomDetailViewModel so audio connections survive Compose recompositions & rotation.
  */
 class AgoraVoiceEngine(context: Context) {
 
     private val appContext = context.applicationContext
-    private var rtcEngine: RtcEngine? = null
-    private var currentChannel: String? = null
-    private var lastDesiredBroadcaster = false
-    private var lastDesiredMuted = true
+    @Volatile private var rtcEngine: RtcEngine? = null
+    @Volatile private var currentChannel: String? = null
+    @Volatile private var lastUserId: String = ""
+    @Volatile private var lastDesiredBroadcaster = false
+    @Volatile private var lastDesiredMuted = true
 
     private val _state = MutableStateFlow(
         AgoraVoiceState(
@@ -52,8 +69,27 @@ class AgoraVoiceEngine(context: Context) {
         override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
             _state.update {
                 it.copy(
+                    isConnecting = false,
                     isJoined = true,
                     localUid = uid,
+                    channelName = channel.orEmpty(),
+                    statusText = "HD Voice Live",
+                    errorMessage = null
+                )
+            }
+            applyRoleAndMute(lastDesiredBroadcaster, lastDesiredMuted)
+            if (_state.value.isDeafened) {
+                runCatching { rtcEngine?.muteAllRemoteAudioStreams(true) }
+            }
+        }
+
+        override fun onRejoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+            _state.update {
+                it.copy(
+                    isConnecting = false,
+                    isJoined = true,
+                    localUid = uid,
+                    channelName = channel.orEmpty(),
                     statusText = "HD Voice Live",
                     errorMessage = null
                 )
@@ -64,26 +100,61 @@ class AgoraVoiceEngine(context: Context) {
         override fun onLeaveChannel(stats: RtcStats?) {
             _state.update {
                 it.copy(
+                    isConnecting = false,
                     isJoined = false,
-                    remoteUserCount = 0,
+                    channelName = "",
+                    remoteUserUids = emptySet(),
+                    remoteMutedUids = emptySet(),
                     activeSpeakerUids = emptySet(),
                     localAudioLevel = 0f,
+                    networkQuality = VoiceNetworkQuality.UNKNOWN,
                     statusText = if (it.isConfigured) "Voice ready" else "Agora key pending"
                 )
             }
         }
 
         override fun onUserJoined(uid: Int, elapsed: Int) {
-            _state.update { it.copy(remoteUserCount = it.remoteUserCount + 1) }
+            _state.update { it.copy(remoteUserUids = it.remoteUserUids + uid) }
         }
 
         override fun onUserOffline(uid: Int, reason: Int) {
             _state.update {
                 it.copy(
-                    remoteUserCount = (it.remoteUserCount - 1).coerceAtLeast(0),
+                    remoteUserUids = it.remoteUserUids - uid,
+                    remoteMutedUids = it.remoteMutedUids - uid,
                     activeSpeakerUids = it.activeSpeakerUids - uid
                 )
             }
+        }
+
+        override fun onUserMuteAudio(uid: Int, muted: Boolean) {
+            _state.update {
+                val updated = if (muted) it.remoteMutedUids + uid else it.remoteMutedUids - uid
+                it.copy(
+                    remoteMutedUids = updated,
+                    activeSpeakerUids = if (muted) it.activeSpeakerUids - uid else it.activeSpeakerUids
+                )
+            }
+        }
+
+        override fun onNetworkQuality(uid: Int, txQuality: Int, rxQuality: Int) {
+            if (uid != 0) return
+            val worst = maxOf(txQuality, rxQuality)
+            val mapped = when (worst) {
+                Constants.QUALITY_EXCELLENT -> VoiceNetworkQuality.EXCELLENT
+                Constants.QUALITY_GOOD -> VoiceNetworkQuality.GOOD
+                Constants.QUALITY_POOR, Constants.QUALITY_BAD -> VoiceNetworkQuality.FAIR
+                Constants.QUALITY_VBAD, Constants.QUALITY_DOWN -> VoiceNetworkQuality.POOR
+                else -> VoiceNetworkQuality.UNKNOWN
+            }
+            if (_state.value.networkQuality != mapped) {
+                _state.update { it.copy(networkQuality = mapped) }
+            }
+        }
+
+        override fun onAudioRouteChanged(routing: Int) {
+            val isSpeaker = routing == Constants.AUDIO_ROUTE_SPEAKERPHONE
+            _state.update { it.copy(speakerphoneOn = isSpeaker) }
         }
 
         override fun onAudioVolumeIndication(
@@ -117,14 +188,20 @@ class AgoraVoiceEngine(context: Context) {
                 Constants.CONNECTION_STATE_CONNECTING -> "Connecting voice…"
                 Constants.CONNECTION_STATE_RECONNECTING -> "Reconnecting…"
                 Constants.CONNECTION_STATE_FAILED -> "Voice failed ($reason)"
+                Constants.CONNECTION_STATE_DISCONNECTED -> if (_state.value.isConfigured) "Voice ready" else "Agora key pending"
                 else -> if (_state.value.isConfigured) "Voice ready" else "Agora key pending"
             }
             _state.update {
                 it.copy(
+                    isConnecting = state == Constants.CONNECTION_STATE_CONNECTING ||
+                        state == Constants.CONNECTION_STATE_RECONNECTING,
+                    isJoined = if (state == Constants.CONNECTION_STATE_FAILED || state == Constants.CONNECTION_STATE_DISCONNECTED) false else it.isJoined,
                     statusText = label,
                     errorMessage = if (state == Constants.CONNECTION_STATE_FAILED) {
-                        "Agora connection failed (code $reason). Check App ID/Token."
-                    } else null
+                        "Agora connection failed (code $reason). Tap voice pill to retry."
+                    } else if (state == Constants.CONNECTION_STATE_CONNECTED) {
+                        null
+                    } else it.errorMessage
                 )
             }
         }
@@ -143,18 +220,27 @@ class AgoraVoiceEngine(context: Context) {
                     Constants.ERR_TOKEN_EXPIRED -> "AGORA_TEMP_TOKEN expired. Refresh it in AI Studio Secrets."
                     else -> "Invalid Agora token. Enable App ID mode or set AGORA_TEMP_TOKEN."
                 }
-                _state.update { it.copy(errorMessage = msg, statusText = "Voice setup needed") }
+                _state.update {
+                    it.copy(
+                        isConnecting = false,
+                        isJoined = false,
+                        errorMessage = msg,
+                        statusText = "Voice setup needed"
+                    )
+                }
             }
         }
     }
 
+    @Synchronized
     private fun ensureEngine(): RtcEngine? {
-        if (rtcEngine != null) return rtcEngine
+        rtcEngine?.let { return it }
         val appId = safeAppId()
         if (appId == null) {
             _state.update {
                 it.copy(
                     isConfigured = false,
+                    isConnecting = false,
                     statusText = "Agora key pending",
                     errorMessage = null
                 )
@@ -181,6 +267,7 @@ class AgoraVoiceEngine(context: Context) {
             _state.update {
                 it.copy(
                     isConfigured = false,
+                    isConnecting = false,
                     statusText = "Voice unavailable",
                     errorMessage = "Audio engine unavailable on this device: ${e.message.orEmpty()}"
                 )
@@ -192,12 +279,27 @@ class AgoraVoiceEngine(context: Context) {
     fun joinRoom(roomId: String, userId: String, asBroadcaster: Boolean, muted: Boolean) {
         val channel = sanitizeChannel(roomId)
         val uid = toAgoraUid(userId)
+        lastUserId = userId
         lastDesiredBroadcaster = asBroadcaster
         lastDesiredMuted = muted
 
-        if (currentChannel == channel && _state.value.isJoined) {
+        if (currentChannel == channel && (_state.value.isJoined || _state.value.isConnecting)) {
             applyRoleAndMute(asBroadcaster, muted)
             return
+        }
+
+        // If switching rooms directly, cleanly leave the previous channel first.
+        if (currentChannel != null && currentChannel != channel) {
+            runCatching { rtcEngine?.leaveChannel() }
+            _state.update {
+                it.copy(
+                    isJoined = false,
+                    remoteUserUids = emptySet(),
+                    remoteMutedUids = emptySet(),
+                    activeSpeakerUids = emptySet(),
+                    localAudioLevel = 0f
+                )
+            }
         }
 
         val engine = ensureEngine() ?: return
@@ -214,22 +316,39 @@ class AgoraVoiceEngine(context: Context) {
         val res = engine.joinChannel(token, channel, uid, options)
         if (res != 0) {
             Log.w(TAG, "joinChannel returned code $res")
+            currentChannel = null
             _state.update {
                 it.copy(
+                    isConnecting = false,
+                    isJoined = false,
                     statusText = "Join error ($res)",
-                    errorMessage = "Could not join voice channel (code $res)."
+                    errorMessage = "Could not join voice channel (code $res). Tap to retry."
                 )
             }
         } else {
             _state.update {
                 it.copy(
+                    isConnecting = true,
                     localUid = uid,
+                    channelName = channel,
                     isBroadcaster = asBroadcaster,
                     isMuted = muted || !asBroadcaster,
-                    statusText = "Connecting voice…"
+                    statusText = "Connecting voice…",
+                    errorMessage = null
                 )
             }
         }
+    }
+
+    fun retryJoin(roomId: String, userId: String = lastUserId) {
+        if (userId.isBlank()) return
+        currentChannel = null
+        joinRoom(
+            roomId = roomId,
+            userId = userId,
+            asBroadcaster = lastDesiredBroadcaster,
+            muted = lastDesiredMuted
+        )
     }
 
     fun applyRoleAndMute(asBroadcaster: Boolean, muted: Boolean) {
@@ -250,7 +369,8 @@ class AgoraVoiceEngine(context: Context) {
             _state.update {
                 it.copy(
                     isBroadcaster = asBroadcaster,
-                    isMuted = effectiveMuted
+                    isMuted = effectiveMuted,
+                    localAudioLevel = if (effectiveMuted) 0f else it.localAudioLevel
                 )
             }
         } catch (e: Throwable) {
@@ -263,9 +383,30 @@ class AgoraVoiceEngine(context: Context) {
         try {
             rtcEngine?.setEnableSpeakerphone(next)
             _state.update { it.copy(speakerphoneOn = next) }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed toggling speakerphone", e)
         }
         return next
+    }
+
+    fun toggleDeafen(): Boolean {
+        val next = !_state.value.isDeafened
+        try {
+            rtcEngine?.muteAllRemoteAudioStreams(next)
+            _state.update {
+                it.copy(
+                    isDeafened = next,
+                    activeSpeakerUids = if (next) emptySet() else it.activeSpeakerUids
+                )
+            }
+        } catch (e: Throwable) {
+            Log.w(TAG, "Failed toggling remote audio mute", e)
+        }
+        return next
+    }
+
+    fun clearError() {
+        _state.update { it.copy(errorMessage = null) }
     }
 
     fun leaveRoom() {
@@ -276,21 +417,29 @@ class AgoraVoiceEngine(context: Context) {
         }
         _state.update {
             it.copy(
+                isConnecting = false,
                 isJoined = false,
-                remoteUserCount = 0,
+                channelName = "",
+                remoteUserUids = emptySet(),
+                remoteMutedUids = emptySet(),
                 activeSpeakerUids = emptySet(),
-                localAudioLevel = 0f
+                localAudioLevel = 0f,
+                networkQuality = VoiceNetworkQuality.UNKNOWN,
+                statusText = if (it.isConfigured) "Voice ready" else "Agora key pending"
             )
         }
     }
 
+    @Synchronized
     fun release() {
         leaveRoom()
-        try {
-            RtcEngine.destroy()
-        } catch (_: Throwable) {
+        if (rtcEngine != null) {
+            try {
+                RtcEngine.destroy()
+            } catch (_: Throwable) {
+            }
+            rtcEngine = null
         }
-        rtcEngine = null
     }
 
     companion object {
@@ -317,10 +466,9 @@ class AgoraVoiceEngine(context: Context) {
             if (raw.isBlank() || raw.startsWith("YOUR_", ignoreCase = true)) {
                 return null
             }
-            // Guard against accidentally pasting a 32-hex App Certificate instead of an RTC token (006/007...).
-            val looksLikeAppCertificate = raw.length == 32 && raw.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }
-            if (looksLikeAppCertificate) {
-                Log.w(TAG, "AGORA_TEMP_TOKEN looks like a 32-hex App Certificate rather than an RTC token; joining with null token (App ID mode).")
+            // Guard against accidentally pasting a private App Certificate or server key instead of an RTC token.
+            if (com.example.security.SafeDataSanitizer.looksLikePrivateServerSecret(raw)) {
+                Log.w(TAG, "AGORA_TEMP_TOKEN appears to be a private secret/App Certificate rather than an RTC token; joining in App ID mode.")
                 return null
             }
             return raw

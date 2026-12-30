@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -148,11 +150,13 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("as_star_fire_prefs", Context.MODE_PRIVATE) }
     var showGiftHistoryDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
-    var notifEnabled by remember { mutableStateOf(true) }
-    var soundEnabled by remember { mutableStateOf(true) }
+    var notifEnabled by remember { mutableStateOf(prefs.getBoolean("notif_enabled", true)) }
+    var soundEnabled by remember { mutableStateOf(prefs.getBoolean("sound_enabled", true)) }
 
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -601,21 +605,21 @@ fun ProfileScreen(
     if (showGiftHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showGiftHistoryDialog = false },
-            containerColor = VipCardDarkElevated,
-            title = { Text("Transaction & Gift History", color = VipGoldHighlight, fontWeight = FontWeight.Bold) },
+            containerColor = RoyalCardWhite,
+            title = { Text("Transaction & Gift History", color = RoyalInkDark, fontWeight = FontWeight.Black) },
             text = {
                 val items = (giftHistoryState as? UiState.Success)?.data.orEmpty()
                 if (items.isEmpty()) {
-                    Text("No records yet. Play games or send gifts to see history!", color = VipTextMuted)
+                    Text("No records yet. Play games or send gifts to see history!", color = RoyalInkMuted)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items.take(8).forEach { tx ->
+                        items.take(12).forEach { tx ->
                             val isCredit = tx.direction in listOf(GiftDirection.BONUS.name, GiftDirection.GAME_WIN.name, GiftDirection.EXCHANGE_IN.name)
                             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                                Text(tx.giftName, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(tx.giftName, color = RoyalInkDark, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 Text(
                                     text = "${if (isCredit) "+" else "-"}${tx.coinCost}",
-                                    color = if (isCredit) StarFireEmerald else StarFireCoral,
+                                    color = if (isCredit) Color(0xFF0E7A4A) else StarFireCoral,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -625,7 +629,7 @@ fun ProfileScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showGiftHistoryDialog = false }) { Text("Close", color = VipGoldBright) }
+                TextButton(onClick = { showGiftHistoryDialog = false }) { Text("Close", color = Color(0xFF8C5D00), fontWeight = FontWeight.ExtraBold) }
             }
         )
     }
@@ -635,8 +639,14 @@ fun ProfileScreen(
             displayId = displayId,
             notifEnabled = notifEnabled,
             soundEnabled = soundEnabled,
-            onNotifChanged = { notifEnabled = it },
-            onSoundChanged = { soundEnabled = it },
+            onNotifChanged = {
+                notifEnabled = it
+                prefs.edit().putBoolean("notif_enabled", it).apply()
+            },
+            onSoundChanged = {
+                soundEnabled = it
+                prefs.edit().putBoolean("sound_enabled", it).apply()
+            },
             onOpenEditProfile = onOpenEditProfile,
             onShowMessage = onShowMessage,
             onSignOut = onSignOut,
@@ -647,16 +657,24 @@ fun ProfileScreen(
     if (showHelpDialog) {
         AlertDialog(
             onDismissRequest = { showHelpDialog = false },
-            containerColor = VipCardDarkElevated,
-            title = { Text("Help & Support", color = VipGoldHighlight, fontWeight = FontWeight.Bold) },
+            containerColor = RoyalCardWhite,
+            title = { Text("Help & Support", color = RoyalInkDark, fontWeight = FontWeight.Black) },
             text = {
-                Text(
-                    "Need assistance with VIP/SVIP 1-10, Wallet withdrawals, Family roles, or CP relationships? Contact support via our official panel.",
-                    color = VipTextMuted,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Need assistance with VIP/SVIP, Wallet withdrawals, Family roles, Live Voice Rooms, or CP relationships?",
+                        color = RoyalInkMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Official Support: asfsocialdreamhubpvtltd@gmail.com",
+                        color = Color(0xFF8C5D00),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
             },
-            confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text("OK", color = VipGoldBright) } }
+            confirmButton = { TextButton(onClick = { showHelpDialog = false }) { Text("OK", color = Color(0xFF8C5D00), fontWeight = FontWeight.ExtraBold) } }
         )
     }
 }

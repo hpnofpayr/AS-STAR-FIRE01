@@ -410,6 +410,7 @@ class RoomSystemRepository(
     ): Result<String> = runCatching {
         val uid = requireUid()
         val totalCost = gift.coinCost * quantity.coerceIn(1, 99)
+        require(totalCost <= 500_000L) { "Maximum single gift combo is 500,000 Star Coins." }
         require(sender.coins >= totalCost) { "Not enough coins! Need $totalCost Star Coins." }
         val batch = db.batch()
         val newXp = sender.xp + (totalCost / 2L).coerceAtLeast(5L)
@@ -431,8 +432,8 @@ class RoomSystemRepository(
             val recipientRef = db.collection("users").document(safeTargetId)
             val recipientSnap = runCatching { recipientRef.get().await() }.getOrNull()
             if (recipientSnap != null && recipientSnap.exists()) {
-                val safeBump = totalCost.coerceAtMost(20_000L)
-                val safeXp = (safeBump / 4L).coerceAtLeast(2L).coerceAtMost(20_000L)
+                val safeBump = totalCost.coerceAtMost(500_000L)
+                val safeXp = (safeBump / 4L).coerceAtLeast(2L).coerceAtMost(500_000L)
                 batch.update(
                     recipientRef,
                     mapOf(

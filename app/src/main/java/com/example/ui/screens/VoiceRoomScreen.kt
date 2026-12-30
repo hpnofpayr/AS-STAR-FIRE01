@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
@@ -12,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.example.audio.AgoraVoiceEngine
+import com.example.audio.VoiceNetworkQuality
 import com.example.audio.LocalMusicLibraryStore
 import com.example.audio.LocalMusicTrack
 import com.example.audio.RoomAudioPlayerController
@@ -212,7 +214,8 @@ fun VoiceRoomScreen(
     var youtubeExpanded by remember { mutableStateOf(true) }
     var customBackdropUri by remember { mutableStateOf<Uri?>(null) }
     var seatActionTarget by remember { mutableStateOf<RoomSeat?>(null) }
-    var showSeatDiamonds by remember { mutableStateOf(true) }
+    val roomPrefs = remember(context) { context.getSharedPreferences("as_star_fire_prefs", Context.MODE_PRIVATE) }
+    var showSeatDiamonds by remember { mutableStateOf(roomPrefs.getBoolean("show_seat_diamonds", true)) }
     var showEndDialog by remember { mutableStateOf(false) }
 
     // Persistent Local Music Library + Shared Room Audio Player
@@ -322,39 +325,25 @@ fun VoiceRoomScreen(
         roomSystemViewModel?.joinPresence(r.id, p, r.hostId == p.userId)
     }
 
-    val agoraEngine = remember(context.applicationContext) { AgoraVoiceEngine(context.applicationContext) }
-    val agoraState by agoraEngine.state.collectAsStateWithLifecycle()
+    // Voice channel lifecycle is owned safely inside RoomDetailViewModel (survives rotation & recomposition).
+    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
 
-    DisposableEffect(agoraEngine) {
-        onDispose {
-            agoraEngine.release()
-        }
-    }
-
-    LaunchedEffect(agoraState.errorMessage) {
-        val err = agoraState.errorMessage ?: return@LaunchedEffect
+    LaunchedEffect(voiceState.errorMessage) {
+        val err = voiceState.errorMessage ?: return@LaunchedEffect
         onShowMessage(err)
+        viewModel.consumeVoiceError()
     }
 
-    // Join Agora channel when entering a room; clean up when room closes/changes
-    LaunchedEffect(room?.id, myUid) {
-        val r = room ?: return@LaunchedEffect
-        if (myUid.isNotBlank() && agoraState.isConfigured) {
-            agoraEngine.joinRoom(
-                roomId = r.id,
-                userId = myUid,
-                asBroadcaster = micLive && hasMicPermission,
-                muted = !micLive || !hasMicPermission
-            )
+    // Join Agora channel when entering a room; auto-reconnects smoothly if room/mic readiness changes
+    LaunchedEffect(room?.id, myUid, voiceState.isConfigured) {
+        if (room != null && myUid.isNotBlank() && voiceState.isConfigured) {
+            viewModel.connectVoiceChannel(hasMicPermission = hasMicPermission)
         }
     }
 
-    // Sync seat role (BROADCASTER vs AUDIENCE) and mute state dynamically
-    LaunchedEffect(mySeat?.seatIndex, micLive, hasMicPermission, agoraState.isJoined) {
-        if (agoraState.isJoined) {
-            val canBroadcast = mySeat != null && hasMicPermission
-            agoraEngine.applyRoleAndMute(asBroadcaster = canBroadcast, muted = !micLive)
-        }
+    // Sync seat role (BROADCASTER vs AUDIENCE) and mute state dynamically through ViewModel
+    LaunchedEffect(mySeat?.seatIndex, mySeat?.micMuted, hasMicPermission, voiceState.isJoined) {
+        viewModel.syncVoiceSeatAndMic(seat = mySeat, hasMicPermission = hasMicPermission)
     }
 
     // Auto-request RECORD_AUDIO when user sits on a mic seat with unmuted mic
@@ -367,10 +356,10 @@ fun VoiceRoomScreen(
 
     // Driving speaking pulse: use Agora volume indication when joined, else local AudioRecord fallback
     var liveMicAmplitude by remember { mutableStateOf(0f) }
-    LaunchedEffect(micLive, hasMicPermission, mySeat?.seatIndex, agoraState.isJoined, agoraState.localAudioLevel) {
-        if (agoraState.isJoined) {
-            liveMicAmplitude = if (micLive) agoraState.localAudioLevel else 0f
-            mySeat?.let { viewModel.updateSpeakingStatus(it, micLive && agoraState.localAudioLevel > 0.08f) }
+    LaunchedEffect(micLive, hasMicPermission, mySeat?.seatIndex, voiceState.isJoined, voiceState.localAudioLevel) {
+        if (voiceState.isJoined) {
+            liveMicAmplitude = if (micLive) voiceState.localAudioLevel else 0f
+            mySeat?.let { viewModel.updateSpeakingStatus(it, micLive && voiceState.localAudioLevel > 0.08f) }
         } else if (micLive && hasMicPermission && mySeat != null) {
             LiveMicMonitor.observeMicLevel(true).collect { level ->
                 liveMicAmplitude = level
@@ -463,63 +452,100 @@ fun VoiceRoomScreen(
                 onMoreOptions = { showToolboxSheet = true }
             )
 
-            // Compact Agora HD Voice Live status & speakerphone toggle strip
+            // Compact Agora HD Voice Live status, network quality, deafen & speakerphone strip
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
             ) {
+                val qualityDotColor = when {
+                    voiceState.isJoined && voiceState.networkQuality == VoiceNetworkQuality.POOR -> StarFireCoral
+                    voiceState.isJoined && voiceState.networkQuality == VoiceNetworkQuality.FAIR -> StarFireGold
+                    voiceState.isJoined -> StarFireEmerald
+                    voiceState.isConnecting || voiceState.isConfigured -> StarFireGold
+                    else -> StarFireTextMuted
+                }
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = when {
-                        agoraState.isJoined -> Color(0xCC0A3D29)
-                        agoraState.isConfigured -> Color(0xCC3B2B00)
+                        voiceState.isJoined -> Color(0xCC0A3D29)
+                        voiceState.isConfigured -> Color(0xCC3B2B00)
                         else -> Color(0xBB1F172E)
                     },
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            agoraState.isJoined -> StarFireEmerald
-                            agoraState.isConfigured -> StarFireGold
-                            else -> Color.White.copy(alpha = 0.28f)
+                    border = BorderStroke(1.dp, qualityDotColor.copy(alpha = 0.85f)),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            if (!voiceState.isJoined && !voiceState.isConnecting) {
+                                viewModel.retryVoiceConnection(hasMicPermission)
+                            }
                         }
-                    ),
-                    modifier = Modifier.testTag("agora_voice_status_pill")
+                        .testTag("agora_voice_status_pill")
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    when {
-                                        agoraState.isJoined -> StarFireEmerald
-                                        agoraState.isConfigured -> StarFireGold
-                                        else -> StarFireTextMuted
-                                    }
-                                )
+                                .background(qualityDotColor)
                         )
                         Text(
                             text = when {
-                                agoraState.isJoined -> "HD Voice Live · ${agoraState.remoteUserCount + 1} in call"
-                                agoraState.isConfigured -> agoraState.statusText.ifBlank { "Connecting voice…" }
-                                else -> "Voice setup: add AGORA_APP_ID in Secrets"
+                                voiceState.isJoined -> "HD Voice · ${voiceState.totalParticipantCount}"
+                                voiceState.isConnecting -> voiceState.statusText.ifBlank { "Connecting…" }
+                                voiceState.isConfigured -> "${voiceState.statusText.ifBlank { "Voice ready" }} · Tap"
+                                else -> "Add AGORA_APP_ID"
                             },
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (agoraState.isJoined) StarFireEmerald else Color.White,
+                            color = if (voiceState.isJoined) StarFireEmerald else Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Spacer(modifier = Modifier.weight(1f))
+                if (voiceState.isJoined) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (voiceState.isDeafened) Color(0xCC4A1414) else StageSurfaceGlass,
+                        border = BorderStroke(1.dp, if (voiceState.isDeafened) StarFireCoral else StageBorderGlass),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(50))
+                            .clickable { viewModel.toggleDeafen() }
+                            .testTag("agora_deafen_toggle")
+                    ) {
+                        Text(
+                            text = if (voiceState.isDeafened) "🔇" else "🎧",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = StageSurfaceGlass,
+                        border = BorderStroke(1.dp, StageBorderGlass),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(50))
+                            .clickable { viewModel.toggleSpeakerphone() }
+                            .testTag("agora_speaker_toggle")
+                    ) {
+                        Text(
+                            text = if (voiceState.speakerphoneOn) "🔊" else "📞",
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 // Compact Diamond Received Counter ON/OFF toggle pill
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -530,6 +556,7 @@ fun VoiceRoomScreen(
                         .clip(RoundedCornerShape(50))
                         .clickable {
                             showSeatDiamonds = !showSeatDiamonds
+                            roomPrefs.edit().putBoolean("show_seat_diamonds", showSeatDiamonds).apply()
                             onShowMessage(if (showSeatDiamonds) "Seat Diamond Counter ON" else "Seat Diamond Counter Hidden")
                         }
                         .testTag("room_diamonds_toggle_button")
@@ -541,30 +568,6 @@ fun VoiceRoomScreen(
                         color = if (showSeatDiamonds) Color(0xFFFFE57F) else StarFireTextMuted,
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
-                }
-                if (agoraState.isJoined) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = StageSurfaceGlass,
-                        border = BorderStroke(1.dp, StageBorderGlass),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                val spk = agoraEngine.toggleSpeakerphone()
-                                onShowMessage(if (spk) "Speakerphone ON" else "Earpiece ON")
-                            }
-                            .testTag("agora_speaker_toggle")
-                    ) {
-                        Text(
-                            text = if (agoraState.speakerphoneOn) "🔊 Speaker" else "📞 Earpiece",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFFE57F),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
                 }
             }
 
@@ -713,9 +716,9 @@ fun VoiceRoomScreen(
                                     seat.occupantId == myUid && (userProfile?.vipLevel ?: 0) > 0 -> "VIP ${userProfile?.vipLevel}"
                                     else -> ""
                                 }
-                                val remoteSpeaking = agoraState.isJoined &&
+                                val remoteSpeaking = voiceState.isJoined &&
                                     seat.occupantId.isNotBlank() &&
-                                    AgoraVoiceEngine.toAgoraUid(seat.occupantId) in agoraState.activeSpeakerUids
+                                    AgoraVoiceEngine.toAgoraUid(seat.occupantId) in voiceState.activeSpeakerUids
                                 val seatReceived = when {
                                     seat.occupantId.isNotBlank() ->
                                         seatDiamondsByUser[seat.occupantId] ?: seatDiamondsByUser[seat.occupantName] ?: 0L
@@ -1115,6 +1118,7 @@ fun VoiceRoomScreen(
                 showSeatDiamonds = showSeatDiamonds,
                 onToggleSeatDiamonds = {
                     showSeatDiamonds = !showSeatDiamonds
+                    roomPrefs.edit().putBoolean("show_seat_diamonds", showSeatDiamonds).apply()
                     showToolboxSheet = false
                     onShowMessage(if (showSeatDiamonds) "Seat Diamond Counter ON" else "Seat Diamond Counter Hidden")
                 },
@@ -1439,7 +1443,6 @@ fun VoiceRoomScreen(
             isHost = isHost,
             onLeave = {
                 showEndDialog = false
-                agoraEngine.leaveRoom()
                 mySeat?.let { roomSystemViewModel?.releaseSeatSession(room.id, it.seatIndex.toInt()) }
                 roomSystemViewModel?.leavePresence(room.id)
                 viewModel.leaveRoom()
@@ -1447,7 +1450,6 @@ fun VoiceRoomScreen(
             },
             onCloseRoom = {
                 showEndDialog = false
-                agoraEngine.leaveRoom()
                 roomSystemViewModel?.leavePresence(room.id)
                 viewModel.endRoom(onEnded = onBack)
             },

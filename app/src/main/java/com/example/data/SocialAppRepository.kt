@@ -258,17 +258,31 @@ class SocialAppRepository(
     }
 
     // --- Friends & Friend Requests ---
-    fun observeFriendRequests(userId: String): Flow<List<FriendRequestRecord>> =
-        db.collection("friend_requests").limit(80).snapshots()
-            .map { snap ->
-                snap.toObjects(FriendRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .filter { it.fromUserId == userId || it.toUserId == userId }
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
+    fun observeFriendRequests(userId: String): Flow<List<FriendRequestRecord>> {
+        val sentFlow = db.collection("friend_requests")
+            .whereEqualTo("fromUserId", userId)
+            .limit(40)
+            .snapshots()
+            .map { snap -> snap.toObjects(FriendRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
             .catch { e ->
                 if (e is CancellationException) throw e
                 emit(emptyList())
             }
+        val receivedFlow = db.collection("friend_requests")
+            .whereEqualTo("toUserId", userId)
+            .limit(40)
+            .snapshots()
+            .map { snap -> snap.toObjects(FriendRequestRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(emptyList())
+            }
+        return combine(sentFlow, receivedFlow) { sent, received ->
+            (sent + received)
+                .distinctBy { it.id }
+                .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+        }
+    }
 
     suspend fun sendFriendRequest(profile: UserProfile, target: UserProfile): Result<String> = runCatching {
         val uid = requireUid()
