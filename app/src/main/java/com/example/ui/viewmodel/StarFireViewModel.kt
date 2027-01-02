@@ -16,6 +16,7 @@ import com.example.data.ProfileTag
 import com.example.data.ResellerContactType
 import com.example.data.ResellerListing
 import com.example.data.RoomCategory
+import com.example.data.RoomRankFramesConfig
 import com.example.data.RoomThemeKey
 import com.example.data.SpecialIdItem
 import com.example.data.StarFireRepository
@@ -92,6 +93,10 @@ class StarFireViewModel(
                 emit(UiState.Error(friendlyFirestoreMessage(error, "Unable to load party rooms")))
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val roomRankFrames: StateFlow<RoomRankFramesConfig> =
+        repository.observeRoomRankFrames()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), RoomRankFramesConfig())
 
     val momentsState: StateFlow<UiState<List<MomentPost>>> =
         repository.observeMoments()
@@ -246,6 +251,7 @@ class StarFireViewModel(
         category: RoomCategory,
         themeKey: RoomThemeKey,
         announcement: String,
+        isAdmin: Boolean = false,
         onCreated: (String) -> Unit,
     ) {
         val profile = (profileState.value as? UiState.Success)?.data ?: run {
@@ -254,13 +260,33 @@ class StarFireViewModel(
             return
         }
         runBusy {
-            repository.createRoom(title, category, themeKey, announcement, profile)
+            repository.createRoom(title, category, themeKey, announcement, profile, isAdmin = isAdmin)
                 .onSuccess { roomId ->
                     _events.tryEmit("Your party room is LIVE!")
                     onCreated(roomId)
                 }
                 .onFailure { error ->
                     _events.tryEmit(friendlyFirestoreMessage(error, "Could not start room"))
+                }
+        }
+    }
+
+    fun findAndReactivateMyRoom(onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val roomId = repository.findAndReactivateMyRoom()
+            onResult(roomId)
+        }
+    }
+
+    fun saveRoomRankFrames(top1Url: String, top2Url: String, top3Url: String, onDone: () -> Unit = {}) {
+        runBusy {
+            repository.saveRoomRankFrames(top1Url, top2Url, top3Url)
+                .onSuccess { msg ->
+                    _events.tryEmit(msg)
+                    onDone()
+                }
+                .onFailure { err ->
+                    _events.tryEmit(friendlyFirestoreMessage(err, "Could not update rank frames"))
                 }
         }
     }

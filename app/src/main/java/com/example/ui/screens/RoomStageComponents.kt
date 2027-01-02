@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -93,6 +94,36 @@ import com.example.ui.theme.StarFireEmerald
 import kotlinx.coroutines.delay
 
 @Composable
+fun RoomRankFrameOverlay(
+    rank: Int,
+    customFrames: com.example.data.RoomRankFramesConfig = com.example.data.RoomRankFramesConfig(),
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    if (rank !in 1..3) return
+    val drawableRes = when (rank) {
+        1 -> com.example.R.drawable.img_room_frame_top1
+        2 -> com.example.R.drawable.img_room_frame_top2
+        else -> com.example.R.drawable.img_room_frame_top3
+    }
+    val overrideUrl = when (rank) {
+        1 -> customFrames.top1FrameUrl
+        2 -> customFrames.top2FrameUrl
+        else -> customFrames.top3FrameUrl
+    }.trim()
+    val model: Any = if (overrideUrl.startsWith("https://")) overrideUrl else drawableRes
+    val isPreview = androidx.compose.ui.platform.LocalInspectionMode.current
+    coil.compose.AsyncImage(
+        model = model,
+        contentDescription = "Top $rank Room Frame",
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        placeholder = if (isPreview) androidx.compose.ui.res.painterResource(drawableRes) else null,
+        error = if (isPreview) androidx.compose.ui.res.painterResource(drawableRes) else null,
+        modifier = modifier.size(size)
+    )
+}
+
+@Composable
 fun RivaLiveRoomHeader(
     room: PartyRoom?,
     onlineCount: Int,
@@ -102,85 +133,145 @@ fun RivaLiveRoomHeader(
     onOpenOnlineUsers: () -> Unit,
     onShare: () -> Unit,
     onMoreOptions: () -> Unit,
+    roomRank: Int = 0,
+    roomRankFrames: com.example.data.RoomRankFramesConfig = com.example.data.RoomRankFramesConfig(),
     modifier: Modifier = Modifier,
 ) {
+    val headerBgUrl = room?.hostAvatarUrl.orEmpty()
+    val headerBorderBrush = when (roomRank) {
+        1 -> Brush.horizontalGradient(listOf(Color(0xFFB45309), Color(0xFFFFF1A8), Color(0xFFF59E0B)))
+        2 -> Brush.horizontalGradient(listOf(Color(0xFF0284C7), Color(0xFFE0F2FE), Color(0xFF38BDF8)))
+        3 -> Brush.horizontalGradient(listOf(Color(0xFF92400E), Color(0xFFFCD34D), Color(0xFFB45309)))
+        else -> Brush.horizontalGradient(listOf(VipGoldDeep, VipGoldHighlight, VipGoldDeep))
+    }
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xCC0D0A06),
-        border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(VipGoldDeep, VipGoldHighlight, VipGoldDeep))),
+        color = Color(0xFF0D0818),
+        border = BorderStroke(if (roomRank in 1..3) 1.6.dp else 1.dp, headerBorderBrush),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("room_back_button")) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Leave", tint = VipGoldHighlight)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle light-tinted room image stretched across the entire header strip
+            if (headerBgUrl.isNotBlank()) {
+                coil.compose.AsyncImage(
+                    model = headerBgUrl,
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.30f)
+                )
             }
-            AnimatedGoldFrameAvatar(
-                avatarUrl = room?.hostAvatarUrl.orEmpty(),
-                name = room?.hostName ?: "Host",
-                frame = AvatarFrame.GOLD,
-                size = 38.dp
+            // Horizontal dark royal scrim for crisp contrast & soft tinted strip look
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xC90B0714),
+                                Color(0x88150D26),
+                                Color(0xC90B0714)
+                            )
+                        )
+                    )
             )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = room?.title ?: "AS Star Fire Audio Room",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = VipGoldHighlight,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "ID: ${room?.roomCode?.ifBlank { room.id.take(6).uppercase() } ?: "—"} · ${room?.hostName.orEmpty()}",
-                    fontSize = 10.sp,
-                    color = VipTextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            // Online Count Pill (clickable → Online Users sheet)
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = VipGoldRoyal.copy(alpha = 0.25f),
-                border = BorderStroke(1.dp, VipGoldBright),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clickable(onClick = onOpenOnlineUsers)
-                    .testTag("room_online_count_pill")
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp)
             ) {
-                Text(
-                    text = "👥 $onlineCount",
-                    fontSize = 11.sp,
-                    color = VipGoldHighlight,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (isFollowingHost) StarFireEmerald.copy(alpha = 0.22f) else VipGoldBright,
-                modifier = Modifier
-                    .clickable(onClick = onFollowHost)
-                    .testTag("room_follow_host_button")
-            ) {
-                Text(
-                    text = if (isFollowingHost) "✓" else "+",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    color = if (isFollowingHost) StarFireEmerald else Color(0xFF1F1200),
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                )
-            }
-            IconButton(onClick = onShare, modifier = Modifier.testTag("room_share_button")) {
-                Icon(Icons.Rounded.Share, contentDescription = "Share Room", tint = VipGoldBright, modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = onMoreOptions, modifier = Modifier.testTag("room_more_button")) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = VipGoldHighlight, modifier = Modifier.size(20.dp))
+                IconButton(onClick = onBack, modifier = Modifier.testTag("room_back_button")) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Leave", tint = VipGoldHighlight)
+                }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(if (roomRank in 1..3) 50.dp else 40.dp)) {
+                    AnimatedGoldFrameAvatar(
+                        avatarUrl = headerBgUrl,
+                        name = room?.hostName ?: "Host",
+                        frame = if (roomRank in 1..3) AvatarFrame.NONE else AvatarFrame.GOLD,
+                        size = 36.dp
+                    )
+                    if (roomRank in 1..3) {
+                        RoomRankFrameOverlay(
+                            rank = roomRank,
+                            customFrames = roomRankFrames,
+                            size = 50.dp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (roomRank in 1..3) {
+                            VipLevelPill(
+                                label = "TOP $roomRank",
+                                accent = when (roomRank) {
+                                    1 -> Color(0xFFFFD54F)
+                                    2 -> Color(0xFF38BDF8)
+                                    else -> Color(0xFFD97706)
+                                }
+                            )
+                        }
+                        Text(
+                            text = room?.title ?: "AS Star Fire Audio Room",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VipGoldHighlight,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "ID: ${room?.roomCode?.ifBlank { room.id.take(6).uppercase() } ?: "—"} · ${room?.hostName.orEmpty()}",
+                        fontSize = 10.sp,
+                        color = VipTextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                // Online Count Pill (clickable → Online Users sheet)
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = VipGoldRoyal.copy(alpha = 0.25f),
+                    border = BorderStroke(1.dp, VipGoldBright),
+                    modifier = Modifier
+                        .clickable(onClick = onOpenOnlineUsers)
+                        .testTag("room_online_count_pill")
+                ) {
+                    Text(
+                        text = "👥 $onlineCount",
+                        fontSize = 11.sp,
+                        color = VipGoldHighlight,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isFollowingHost) StarFireEmerald.copy(alpha = 0.22f) else VipGoldBright,
+                    modifier = Modifier
+                        .clickable(onClick = onFollowHost)
+                        .testTag("room_follow_host_button")
+                ) {
+                    Text(
+                        text = if (isFollowingHost) "✓" else "+",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = if (isFollowingHost) StarFireEmerald else Color(0xFF1F1200),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+                IconButton(onClick = onShare, modifier = Modifier.testTag("room_share_button")) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Share Room", tint = VipGoldBright, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onMoreOptions, modifier = Modifier.testTag("room_more_button")) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = VipGoldHighlight, modifier = Modifier.size(20.dp))
+                }
             }
         }
     }

@@ -53,28 +53,15 @@ class FaceVerificationRepository(
         }
 
         return try {
-            val snapshot = collection.limit(200).get().await()
-            val records = snapshot.documents.mapNotNull { it.toObject(FaceVerificationRecord::class.java) }
+            // DPDP §8(5): Never list/download other users' biometric face signatures.
+            // 1. Query ONLY this user's own face verification record.
+            val mySnapshot = collection
+                .whereEqualTo("ownerUid", uid)
+                .limit(1)
+                .get()
+                .await()
+            val myRecord = mySnapshot.documents.firstOrNull()?.toObject(FaceVerificationRecord::class.java)
 
-            // 1. Check if this face is already locked to a DIFFERENT user ID
-            val duplicateOwner = records.firstOrNull { rec ->
-                rec.ownerUid.isNotBlank() &&
-                    rec.ownerUid != uid &&
-                    (rec.faceHash == faceHash ||
-                        (rec.faceSignature.size == signature.size &&
-                            l1Distance(rec.faceSignature, signature) <= DUPLICATE_THRESHOLD))
-            }
-            if (duplicateOwner != null) {
-                val otherId = duplicateOwner.ownerDisplayId.ifBlank { duplicateOwner.ownerUid.take(6) }
-                return FaceVerifyOutcome.BlockedDuplicate(
-                    existingDisplayId = otherId,
-                    existingName = duplicateOwner.ownerName.ifBlank { "Another Host" },
-                    message = "यह चेहरा पहले से ID $otherId से लिंक है। एक फेस से सिर्फ एक ही ID लॉगिन हो सकती है।"
-                )
-            }
-
-            // 2. If THIS user already registered a face, verify the current face matches it
-            val myRecord = records.firstOrNull { it.ownerUid == uid }
             if (myRecord != null) {
                 val matchesHash = myRecord.faceHash == faceHash
                 val matchesGeo = myRecord.faceSignature.size == signature.size &&
@@ -101,17 +88,16 @@ class FaceVerificationRepository(
                 )
             }
 
-            // 3. New face binding: check exact doc ID collision first
+            // 2. Check exact faceHash doc existence (1 Face = 1 ID) without exposing other users' PII
             val docRef = collection.document(faceHash)
             val existingDoc = docRef.get().await()
             if (existingDoc.exists()) {
-                val existing = existingDoc.toObject(FaceVerificationRecord::class.java)
-                if (existing != null && existing.ownerUid != uid) {
-                    val otherId = existing.ownerDisplayId.ifBlank { existing.ownerUid.take(6) }
+                val existingOwnerUid = existingDoc.getString("ownerUid").orEmpty()
+                if (existingOwnerUid.isNotBlank() && existingOwnerUid != uid) {
                     return FaceVerifyOutcome.BlockedDuplicate(
-                        existingDisplayId = otherId,
-                        existingName = existing.ownerName.ifBlank { "Another Host" },
-                        message = "यह चेहरा पहले से ID $otherId से लिंक है। एक फेस से सिर्फ एक ही ID लॉगिन हो सकती है।"
+                        existingDisplayId = "Registered",
+                        existingName = "Another Account",
+                        message = "यह चेहरा पहले से किसी अन्य अकाउंट से लिंक है। एक फेस से सिर्फ एक ही ID वेरीफाई हो सकती है।"
                     )
                 }
             } else {

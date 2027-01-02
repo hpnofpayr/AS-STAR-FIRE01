@@ -87,16 +87,33 @@ class SocialAppRepository(
     }
 
     // --- Full-Screen Create Room (reuses existing VoiceRoomScreen + rooms collection!) ---
-    suspend fun createConfiguredRoom(req: CreateRoomRequest, hostProfile: UserProfile): Result<String> = runCatching {
+    suspend fun createConfiguredRoom(
+        req: CreateRoomRequest,
+        hostProfile: UserProfile,
+        isAdmin: Boolean = false,
+    ): Result<String> = runCatching {
         val uid = requireUid()
-        val existingLive = db.collection("rooms")
-            .whereEqualTo("hostId", uid)
-            .whereEqualTo("status", "LIVE")
-            .limit(1)
-            .get()
-            .await()
-        if (!existingLive.isEmpty) {
-            return@runCatching existingLive.documents.first().id
+        if (!isAdmin) {
+            val existingAny = db.collection("rooms")
+                .whereEqualTo("hostId", uid)
+                .limit(1)
+                .get()
+                .await()
+            val existingDoc = existingAny.documents.firstOrNull()
+            if (existingDoc != null) {
+                if (existingDoc.getString("status") != "LIVE") {
+                    runCatching {
+                        existingDoc.reference.update(
+                            mapOf(
+                                "status" to "LIVE",
+                                "activeCount" to 1L,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            )
+                        ).await()
+                    }
+                }
+                return@runCatching existingDoc.id
+            }
         }
         val cleanTitle = req.title.trim().take(60)
         require(cleanTitle.length >= 2) { "Room name must be at least 2 characters." }
@@ -385,18 +402,75 @@ class SocialAppRepository(
                 emit(emptyList())
             }
 
-    suspend fun sendOfficialNotice(title: String, body: String): Result<String> = runCatching {
-        requireUid()
+    suspend fun sendOfficialNotice(
+        title: String,
+        body: String,
+        targetCategory: String = "ALL",
+    ): Result<String> = runCatching {
+        val uid = requireUid()
         db.collection("notifications").document().set(
             mapOf(
                 "userId" to "ALL",
                 "type" to "OFFICIAL",
+                "channel" to NotificationChannel.OFFICIAL.name,
+                "targetCategory" to targetCategory.uppercase().ifBlank { "ALL" },
+                "targetCountry" to "GLOBAL",
+                "senderId" to uid,
                 "title" to title.trim().take(60),
-                "body" to body.trim().take(200),
+                "body" to body.trim().take(240),
                 "read" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
             )
         ).await()
-        "Official announcement sent!"
+        "Official notice sent to ${OfficialTargetCategories.firstOrNull { it.first == targetCategory.uppercase() }?.second ?: "All Users"}!"
+    }
+
+    suspend fun sendManagerNotice(
+        title: String,
+        body: String,
+        targetCountry: String = "GLOBAL",
+    ): Result<String> = runCatching {
+        val uid = requireUid()
+        val country = targetCountry.trim().ifBlank { "GLOBAL" }
+        db.collection("notifications").document().set(
+            mapOf(
+                "userId" to "ALL",
+                "type" to "MANAGER",
+                "channel" to NotificationChannel.MANAGER.name,
+                "targetCategory" to "ALL",
+                "targetCountry" to country,
+                "senderId" to uid,
+                "title" to title.trim().take(60),
+                "body" to body.trim().take(240),
+                "read" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
+        val label = if (country.equals("GLOBAL", ignoreCase = true)) "Global (All Countries)" else country
+        "Manager notice sent to $label!"
+    }
+
+    suspend fun sendSystemNotification(
+        targetUserId: String,
+        type: String,
+        title: String,
+        body: String,
+    ): Result<Unit> = runCatching {
+        val uid = requireUid()
+        if (targetUserId.isBlank()) return@runCatching
+        db.collection("notifications").document().set(
+            mapOf(
+                "userId" to targetUserId,
+                "type" to type.uppercase().take(24),
+                "channel" to NotificationChannel.SYSTEM.name,
+                "targetCategory" to "ALL",
+                "targetCountry" to "GLOBAL",
+                "senderId" to uid,
+                "title" to title.trim().take(60),
+                "body" to body.trim().take(240),
+                "read" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+            )
+        ).await()
     }
 }

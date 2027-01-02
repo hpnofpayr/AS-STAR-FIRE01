@@ -62,6 +62,7 @@ import com.example.auth.AuthScreen
 import com.example.auth.DeviceSessionManager
 import com.example.auth.signOutFromStarFire
 import com.example.data.AdminManagementRepository
+import com.example.data.CoinTradingRepository
 import com.example.data.FaceVerificationRepository
 import com.example.data.ManagementRepository
 import com.example.data.RoomSystemRepository
@@ -76,8 +77,16 @@ import com.example.data.ProfileModuleRepository
 import com.example.ui.screens.AdminAssetManagementScreen
 import com.example.ui.screens.AdminContentStudioScreen
 import com.example.ui.screens.AdminPanelScreen
+import com.example.security.BreachStatus
+import com.example.security.DpdpConsentStore
+import com.example.security.DpdpRepository
 import com.example.ui.screens.AudioRoomListScreen
+import com.example.ui.screens.CoinSellerWithdrawalScreen
+import com.example.ui.screens.CoinTradingScreen
 import com.example.ui.screens.CpRelationshipScreen
+import com.example.ui.screens.DpdpGateScreen
+import com.example.ui.screens.PrivacyCenterScreen
+import com.example.ui.viewmodel.CoinTradingViewModel
 import com.example.ui.screens.CreateRoomScreen
 import com.example.ui.screens.CreateRoomSheetContent
 import com.example.ui.screens.EditProfileScreen
@@ -155,6 +164,8 @@ private data class StartupDeps(
     val db: FirebaseFirestore,
     val localDeviceId: String,
     val initialUser: FirebaseUser?,
+    val dpdpStore: DpdpConsentStore,
+    val initialDpdpConsent: com.example.security.DpdpConsentState?,
 )
 
 @Composable
@@ -165,8 +176,9 @@ private fun StarFireAppRoot() {
     var retryCount by remember { mutableStateOf(0) }
     var currentUser by remember { mutableStateOf<FirebaseUser?>(null) }
 
-    // Commit Frame 0 instantly with zero disk I/O or Firebase SDK init on the main thread
+    // Commit Frame 0 & initial SurfaceSyncGroup cleanly before any disk I/O or SDK init
     LaunchedEffect(retryCount) {
+        withFrameNanos { }
         withFrameNanos { }
         startupError = null
         val appContext = context.applicationContext
@@ -182,11 +194,16 @@ private fun StarFireAppRoot() {
                 val dbId = appContext.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
                 val deviceId = DeviceSessionManager.getOrCreateDeviceId(appContext)
+                val dpdpStore = DpdpConsentStore(appContext)
+                val user = auth.currentUser
+                val initialConsent = user?.uid?.let { dpdpStore.load(it) }
                 StartupDeps(
                     auth = auth,
                     db = db,
                     localDeviceId = deviceId,
-                    initialUser = auth.currentUser,
+                    initialUser = user,
+                    dpdpStore = dpdpStore,
+                    initialDpdpConsent = initialConsent,
                 )
             }
         }
@@ -201,13 +218,17 @@ private fun StarFireAppRoot() {
 
     val deps = startupDeps
     if (deps == null) {
+        // Pure zero-bitmap Frame 0 splash so SurfaceSyncGroup completes well under 16ms
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF050403))
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color(0xFF140B24), Color(0xFF0A060E), Color(0xFF050403))
+                    )
+                )
         ) {
-            com.example.ui.components.RoyalCastleBackdrop()
             androidx.compose.foundation.layout.Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(horizontal = 24.dp)
@@ -228,7 +249,7 @@ private fun StarFireAppRoot() {
                 Text(
                     text = "AS Star Fire",
                     style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
-                    color = Color(0xFF1F160A),
+                    color = StarFireGold,
                     fontWeight = FontWeight.ExtraBold
                 )
                 val errMsg = startupError
@@ -290,6 +311,8 @@ private fun StarFireAppRoot() {
                 isEmailVerified = user.isEmailVerified,
                 initialDisplayName = user.displayName ?: "Star Guest",
                 initialAvatarUrl = user.photoUrl?.toString().orEmpty(),
+                dpdpStore = deps.dpdpStore,
+                preloadedDpdpConsent = deps.initialDpdpConsent?.takeIf { it.userId == user.uid },
             )
         }
     }
@@ -305,12 +328,85 @@ private fun AuthenticatedStarFireApp(
     isEmailVerified: Boolean,
     initialDisplayName: String,
     initialAvatarUrl: String,
+    dpdpStore: DpdpConsentStore,
+    preloadedDpdpConsent: com.example.security.DpdpConsentState?,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val isSuperAdmin = remember(currentUserEmail, isEmailVerified) {
         isEmailVerified && currentUserEmail.trim().lowercase() in OWNER_ADMIN_EMAILS
+    }
+    val dpdpRepo = remember(firestoreDb) { DpdpRepository(firestoreDb, Firebase.auth) }
+    var dpdpConsent by remember(currentUserId) {
+        mutableStateOf(preloadedDpdpConsent ?: com.example.security.DpdpConsentState(userId = currentUserId))
+    }
+    var dpdpHydrating by remember(currentUserId) {
+        mutableStateOf(preloadedDpdpConsent == null || preloadedDpdpConsent.requiresOnboardingGate)
+    }
+    var dpdpBusy by remember { mutableStateOf(false) }
+
+    // Off-main-thread local + one-time cloud hydration BEFORE instantiating 7 ViewModels / Firestore listeners
+    LaunchedEffect(currentUserId, dpdpRepo, dpdpStore) {
+        if (dpdpHydrating) {
+            val localState = withContext(Dispatchers.IO) { dpdpStore.load(currentUserId) }
+            if (!localState.requiresOnboardingGate) {
+                dpdpConsent = localState
+                dpdpHydrating = false
+            } else {
+                val cloudState = dpdpRepo.fetchLatestConsent(currentUserId)
+                if (cloudState != null) {
+                    withContext(Dispatchers.IO) { dpdpStore.save(cloudState) }
+                    dpdpConsent = cloudState
+                } else {
+                    dpdpConsent = localState
+                }
+                dpdpHydrating = false
+            }
+        }
+    }
+
+    if (dpdpHydrating) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color(0xFF140B24), Color(0xFF0A060E), Color(0xFF050403))
+                    )
+                )
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(color = StarFireGold)
+        }
+        return
+    }
+
+    if (dpdpConsent.requiresOnboardingGate || dpdpConsent.isMinorBlocked) {
+        DpdpGateScreen(
+            userId = currentUserId,
+            existingState = dpdpConsent,
+            isBusy = dpdpBusy,
+            onSaveConsent = { nextState ->
+                dpdpBusy = true
+                dpdpConsent = nextState
+                scope.launch {
+                    withContext(Dispatchers.IO) { dpdpStore.save(nextState) }
+                    val res = dpdpRepo.recordConsent(nextState)
+                    dpdpBusy = false
+                    res.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.message ?: "Saved locally; cloud sync pending.")
+                    }
+                }
+            },
+            onSignOut = {
+                signOutFromStarFire(
+                    credentialManager = CredentialManager.create(context),
+                    scope = scope
+                )
+            }
+        )
+        return
     }
 
     val mainViewModel: StarFireViewModel = viewModel(
@@ -396,9 +492,19 @@ private fun AuthenticatedStarFireApp(
         }
     )
 
+    val coinTradingViewModel: CoinTradingViewModel = viewModel(
+        key = "coin_trading_${currentUserId}_$isSuperAdmin",
+        factory = CoinTradingViewModel.Factory(
+            repo = CoinTradingRepository(firestoreDb, Firebase.auth),
+            currentUserId = currentUserId,
+            isAdmin = isSuperAdmin
+        )
+    )
+
     val profileState by mainViewModel.profileState.collectAsStateWithLifecycle()
     val sessionRegistered by mainViewModel.sessionRegistered.collectAsStateWithLifecycle()
     val liveRoomsState by mainViewModel.liveRoomsState.collectAsStateWithLifecycle()
+    val roomRankFrames by mainViewModel.roomRankFrames.collectAsStateWithLifecycle()
     val isBusy by mainViewModel.isBusy.collectAsStateWithLifecycle()
     val profileSyncing by mainViewModel.profileSyncing.collectAsStateWithLifecycle()
     val modBusy by profileViewModel.isBusy.collectAsStateWithLifecycle()
@@ -410,6 +516,9 @@ private fun AuthenticatedStarFireApp(
     val notifications by socialViewModel.notifications.collectAsStateWithLifecycle()
     val labels = remember(appLanguage) { appLabelsFor(appLanguage) }
     val faceVerifyRepo = remember(firestoreDb) { FaceVerificationRepository(firestoreDb, Firebase.auth) }
+    val breachReports by remember(dpdpRepo, isSuperAdmin) {
+        dpdpRepo.observeBreachReports(isSuperAdmin)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val profile = (profileState as? UiState.Success)?.data
     val profileErrorMsg = (profileState as? UiState.Error)?.message
@@ -470,6 +579,11 @@ private fun AuthenticatedStarFireApp(
             snackbarHostState.showSnackbar(msg)
         }
     }
+    LaunchedEffect(coinTradingViewModel) {
+        coinTradingViewModel.events.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     val showMessage: (String) -> Unit = remember {
         { msg ->
@@ -481,16 +595,36 @@ private fun AuthenticatedStarFireApp(
         val existingRoom = (liveRoomsState as? UiState.Success)?.data
             ?.firstOrNull { it.hostId == currentUserId && it.status == "LIVE" }
         if (profile?.faceVerified != true && !isSuperAdmin) {
-            pendingCreateAfterFaceVerify = useSheet
-            activeProfileSubScreen = ProfileSubScreen.FACE_VERIFY
-            showMessage("Host बनने से पहले Face Verification ज़रूरी है (1 Face = 1 ID)")
-        } else if (existingRoom != null) {
-            showMessage("Entering your active room: ${existingRoom.title}")
+            if (!dpdpConsent.isBiometricAllowed) {
+                activeProfileSubScreen = ProfileSubScreen.PRIVACY_CENTER
+                showMessage("Host Face KYC ke liye pehle Privacy Center mein Biometric Consent ON karein (DPDP §6).")
+            } else {
+                pendingCreateAfterFaceVerify = useSheet
+                activeProfileSubScreen = ProfileSubScreen.FACE_VERIFY
+                showMessage("Host बनने से पहले Face Verification ज़रूरी है (1 Face = 1 ID)")
+            }
+        } else if (existingRoom != null && !isSuperAdmin) {
+            showMessage("Entering your room: ${existingRoom.title}")
             activeRoomId = existingRoom.id
-        } else if (useSheet) {
-            showCreateRoomSheet = true
+        } else if (isSuperAdmin) {
+            // Super Admin can create multiple rooms freely
+            if (useSheet) {
+                showCreateRoomSheet = true
+            } else {
+                activeProfileSubScreen = ProfileSubScreen.CREATE_ROOM
+            }
         } else {
-            activeProfileSubScreen = ProfileSubScreen.CREATE_ROOM
+            // One-time room creation: reactivate any existing ENDED room instead of creating duplicates
+            mainViewModel.findAndReactivateMyRoom { existingId ->
+                if (!existingId.isNullOrBlank()) {
+                    showMessage("Opening your room!")
+                    activeRoomId = existingId
+                } else if (useSheet) {
+                    showCreateRoomSheet = true
+                } else {
+                    activeProfileSubScreen = ProfileSubScreen.CREATE_ROOM
+                }
+            }
         }
     }
 
@@ -519,12 +653,20 @@ private fun AuthenticatedStarFireApp(
                 }
             ) { _ ->
                 val sharedMusicTracks by adminMgmtViewModel.sharedMusicTracks.collectAsStateWithLifecycle()
+                val currentRoomRank = remember(liveRoomsState, roomId) {
+                    val ranked = (liveRoomsState as? UiState.Success)?.data.orEmpty()
+                        .sortedByDescending { it.totalGiftValue * 10L + it.activeCount }
+                    val idx = ranked.indexOfFirst { it.id == roomId }
+                    if (idx in 0..2) idx + 1 else 0
+                }
                 VoiceRoomScreen(
                     viewModel = roomViewModel,
                     userProfile = profile,
                     roomSystemViewModel = roomSystemViewModel,
                     followedIds = remember(following) { following.map { it.targetHostId }.toSet() },
                     sharedMusicTracks = sharedMusicTracks,
+                    roomRank = currentRoomRank,
+                    roomRankFrames = roomRankFrames,
                     onOpenMusicLibrary = {
                         activeRoomId = null
                         activeProfileSubScreen = ProfileSubScreen.MUSIC_LIBRARY
@@ -629,6 +771,9 @@ private fun AuthenticatedStarFireApp(
                         onOpenAdminDealers = {
                             if (isSuperAdmin) activeProfileSubScreen = ProfileSubScreen.ADMIN_PANEL
                         },
+                        onOpenCoinSellerWithdrawal = {
+                            activeProfileSubScreen = ProfileSubScreen.COIN_SELLER_WITHDRAWAL
+                        },
                         initialTab = walletInitialTab,
                         onSelectTab = { tab ->
                             activeProfileSubScreen = null
@@ -674,6 +819,130 @@ private fun AuthenticatedStarFireApp(
                         },
                         onSubmitWithdrawal = { amount, method, handle, dId, dName, cb ->
                             mainViewModel.submitWithdrawal(amount, method, handle, dId, dName, cb)
+                        },
+                        onShowMessage = showMessage,
+                        onBack = { activeProfileSubScreen = null }
+                    )
+                }
+                ProfileSubScreen.COIN_TRADING -> {
+                    val safeProfile = profile ?: com.example.data.UserProfile()
+                    val verifiedResellersState by mainViewModel.verifiedResellersState.collectAsStateWithLifecycle()
+                    val mySellerListing = (verifiedResellersState as? UiState.Success)?.data
+                        ?.firstOrNull { it.ownerId == currentUserId }
+                    val pickerUsers by coinTradingViewModel.pickerUsers.collectAsStateWithLifecycle()
+                    val tradingLogs by coinTradingViewModel.tradingLogs.collectAsStateWithLifecycle()
+                    val incomingWithdrawals by coinTradingViewModel.incomingWithdrawals.collectAsStateWithLifecycle()
+                    val tradingBusy by coinTradingViewModel.isBusy.collectAsStateWithLifecycle()
+                    CoinTradingScreen(
+                        profile = safeProfile,
+                        usersForPicker = pickerUsers,
+                        tradingLogs = tradingLogs,
+                        incomingWithdrawals = incomingWithdrawals,
+                        sellerListingId = mySellerListing?.id.orEmpty(),
+                        isBusy = tradingBusy || isBusy,
+                        onTransferCoins = { recipient, amount, onDone ->
+                            coinTradingViewModel.transferCoins(
+                                senderProfile = safeProfile,
+                                recipient = recipient,
+                                amount = amount,
+                                sellerListingId = mySellerListing?.id.orEmpty(),
+                                onSuccess = onDone
+                            )
+                        },
+                        onRespondWithdrawal = { request, accept ->
+                            coinTradingViewModel.respondWithdrawalRequest(request, accept)
+                        },
+                        onShowMessage = showMessage,
+                        onBack = { activeProfileSubScreen = null }
+                    )
+                }
+                ProfileSubScreen.COIN_SELLER_WITHDRAWAL -> {
+                    val safeProfile = profile ?: com.example.data.UserProfile()
+                    val verifiedResellersState by mainViewModel.verifiedResellersState.collectAsStateWithLifecycle()
+                    val sellers = (verifiedResellersState as? UiState.Success)?.data.orEmpty()
+                    val withdrawalsState by mainViewModel.withdrawalsState.collectAsStateWithLifecycle()
+                    val history = (withdrawalsState as? UiState.Success)?.data.orEmpty()
+                    val tradingBusy by coinTradingViewModel.isBusy.collectAsStateWithLifecycle()
+                    CoinSellerWithdrawalScreen(
+                        profile = safeProfile,
+                        sellers = sellers,
+                        withdrawalHistory = history,
+                        isBusy = tradingBusy || isBusy,
+                        onSubmit = { seller, diamondsAmount, method, paymentLabel, accountHandle, onDone ->
+                            coinTradingViewModel.submitCoinSellerWithdrawal(
+                                profile = safeProfile,
+                                seller = seller,
+                                diamondsAmount = diamondsAmount,
+                                method = method,
+                                paymentLabel = paymentLabel,
+                                accountHandle = accountHandle,
+                                onSuccess = onDone
+                            )
+                        },
+                        onShowMessage = showMessage,
+                        onBack = { activeProfileSubScreen = ProfileSubScreen.WALLET }
+                    )
+                }
+                ProfileSubScreen.PRIVACY_CENTER -> {
+                    val safeProfile = profile ?: com.example.data.UserProfile()
+                    PrivacyCenterScreen(
+                        profile = safeProfile,
+                        userEmail = currentUserEmail,
+                        consentState = dpdpConsent,
+                        breachReports = breachReports,
+                        isAdmin = isSuperAdmin,
+                        isBusy = dpdpBusy || isBusy,
+                        onUpdateConsent = { nextState ->
+                            dpdpBusy = true
+                            dpdpStore.save(nextState)
+                            dpdpConsent = nextState
+                            scope.launch {
+                                val res = dpdpRepo.recordConsent(nextState)
+                                dpdpBusy = false
+                                res.onSuccess { showMessage("Privacy preferences saved (DPDP §6).") }
+                                    .onFailure { showMessage(it.message ?: "Saved locally.") }
+                            }
+                        },
+                        onEraseBiometrics = {
+                            dpdpBusy = true
+                            scope.launch {
+                                val res = dpdpRepo.eraseBiometricData()
+                                val updated = dpdpConsent.copy(biometricConsent = false, recordedAtMs = System.currentTimeMillis())
+                                dpdpStore.save(updated)
+                                dpdpConsent = updated
+                                dpdpBusy = false
+                                res.onSuccess { showMessage(it) }
+                                    .onFailure { showMessage(it.message ?: "Erasure failed.") }
+                            }
+                        },
+                        onSubmitBreachReport = { title, desc, sev, cats, count, rem, notifyNow, onDone ->
+                            dpdpBusy = true
+                            scope.launch {
+                                val res = dpdpRepo.submitBreachReport(
+                                    title = title,
+                                    description = desc,
+                                    severity = sev,
+                                    affectedCategories = cats,
+                                    affectedUserCount = count,
+                                    remediationSteps = rem,
+                                    isAdmin = isSuperAdmin,
+                                    notifyUsersNow = notifyNow
+                                )
+                                dpdpBusy = false
+                                res.onSuccess {
+                                    showMessage(it)
+                                    onDone()
+                                }.onFailure { showMessage(it.message ?: "Could not submit incident report.") }
+                            }
+                        },
+                        onUpdateBreachStatus = { id, status, dpbNotified, usersNotified ->
+                            dpdpBusy = true
+                            scope.launch {
+                                val res = dpdpRepo.updateBreachStatus(id, status, dpbNotified, usersNotified)
+                                dpdpBusy = false
+                                res.onSuccess { showMessage(it) }
+                                    .onFailure { showMessage(it.message ?: "Could not update status.") }
+                            }
                         },
                         onShowMessage = showMessage,
                         onBack = { activeProfileSubScreen = null }
@@ -783,7 +1052,16 @@ private fun AuthenticatedStarFireApp(
                             onOpenManagerPanel = { activeProfileSubScreen = ProfileSubScreen.MANAGER_PANEL },
                             onOpenMusicLibrary = { activeProfileSubScreen = ProfileSubScreen.MUSIC_LIBRARY },
                             onOpenAssetStudio = { activeProfileSubScreen = ProfileSubScreen.ADMIN_ASSETS },
-                            onSendOfficialBroadcast = socialViewModel::sendOfficialNotice,
+                            onSendOfficialBroadcast = { title, body, category, onDone ->
+                                socialViewModel.sendOfficialNotice(title, body, category, onDone)
+                            },
+                            onSendManagerNotice = { title, body, country, onDone ->
+                                socialViewModel.sendManagerNotice(title, body, country, onDone)
+                            },
+                            roomRankFrames = roomRankFrames,
+                            onSaveRankFrames = { top1, top2, top3, onDone ->
+                                mainViewModel.saveRoomRankFrames(top1, top2, top3, onDone)
+                            },
                             onUpdateUser = adminMgmtViewModel::updateUserByAdmin,
                             onPromoteUser = adminMgmtViewModel::promoteUserToManager,
                             onEnterRoom = { roomId ->
@@ -846,6 +1124,9 @@ private fun AuthenticatedStarFireApp(
                         onToggleActive = mainViewModel::toggleManagerMemberActive,
                         onDeleteMember = mainViewModel::deleteManagerMember,
                         onPromoteUser = adminMgmtViewModel::promoteUserToManager,
+                        onSendManagerNotice = { title, body, country, onDone ->
+                            socialViewModel.sendManagerNotice(title, body, country, onDone)
+                        },
                         onShowMessage = showMessage,
                         onBack = { activeProfileSubScreen = null }
                     )
@@ -930,7 +1211,9 @@ private fun AuthenticatedStarFireApp(
                             onSaveBanner = socialViewModel::saveBanner,
                             onDeleteBanner = socialViewModel::deleteBanner,
                             onCreateEvent = socialViewModel::createEvent,
-                            onSendOfficialNotice = socialViewModel::sendOfficialNotice,
+                            onSendOfficialNotice = { title, body, onDone ->
+                                socialViewModel.sendOfficialNotice(title, body, "ALL", onDone)
+                            },
                             onResolveReport = socialViewModel::resolveReport,
                             roomSettings = roomSettings,
                             onSaveRoomSettings = roomSystemViewModel::saveSettings,
@@ -1046,7 +1329,8 @@ private fun AuthenticatedStarFireApp(
                                 isAdmin = isSuperAdmin,
                                 onOpenAdminPanel = { if (isSuperAdmin) activeProfileSubScreen = ProfileSubScreen.ADMIN_PANEL },
                                 onOpenMusicLibrary = { activeProfileSubScreen = ProfileSubScreen.MUSIC_LIBRARY },
-                                verifyRoomPassword = roomSystemViewModel::verifyPassword
+                                verifyRoomPassword = roomSystemViewModel::verifyPassword,
+                                roomRankFrames = roomRankFrames
                             )
                         }
                         MainTab.MOMENTS -> {
@@ -1094,11 +1378,15 @@ private fun AuthenticatedStarFireApp(
                                 onSendMessage = socialViewModel::sendDirectMessage,
                                 onReactMessage = socialViewModel::reactDirectMessage,
                                 onDeleteMessage = socialViewModel::deleteDirectMessage,
-                                onReportMessage = { msgId, reason -> socialViewModel.report("DIRECT_MESSAGE", msgId, reason) }
+                                onReportMessage = { msgId, reason -> socialViewModel.report("DIRECT_MESSAGE", msgId, reason) },
+                                isAdmin = isSuperAdmin
                             )
                         }
                         MainTab.PROFILE -> {
                             val giftHistoryState by mainViewModel.giftHistoryState.collectAsStateWithLifecycle()
+                            val verifiedResellersState by mainViewModel.verifiedResellersState.collectAsStateWithLifecycle()
+                            val isCoinSeller = (verifiedResellersState as? UiState.Success)?.data
+                                ?.any { it.ownerId == currentUserId } == true
                             ProfileScreen(
                                 profile = profile,
                                 giftHistoryState = giftHistoryState,
@@ -1126,9 +1414,17 @@ private fun AuthenticatedStarFireApp(
                                 onOpenAdminAssets = { if (isSuperAdmin) activeProfileSubScreen = ProfileSubScreen.ADMIN_ASSETS },
                                 onOpenHostRoom = { openOrCreateMyRoom(true) },
                                 onOpenFaceVerify = {
-                                    pendingCreateAfterFaceVerify = null
-                                    activeProfileSubScreen = ProfileSubScreen.FACE_VERIFY
+                                    if (!dpdpConsent.isBiometricAllowed) {
+                                        activeProfileSubScreen = ProfileSubScreen.PRIVACY_CENTER
+                                        showMessage("Biometric consent required before Face KYC (DPDP §6).")
+                                    } else {
+                                        pendingCreateAfterFaceVerify = null
+                                        activeProfileSubScreen = ProfileSubScreen.FACE_VERIFY
+                                    }
                                 },
+                                onOpenCoinTrading = { activeProfileSubScreen = ProfileSubScreen.COIN_TRADING },
+                                isCoinSeller = isCoinSeller,
+                                onOpenPrivacyCenter = { activeProfileSubScreen = ProfileSubScreen.PRIVACY_CENTER },
                                 onBackToHome = { currentTab = MainTab.HOME },
                                 isAdmin = isSuperAdmin,
                                 onShowMessage = showMessage,
@@ -1138,6 +1434,45 @@ private fun AuthenticatedStarFireApp(
                                         scope = scope
                                     )
                                 }
+                            )
+                        }
+                    }
+                }
+                val activeAdvisory = remember(breachReports) {
+                    breachReports.firstOrNull {
+                        it.usersNotified && it.status != BreachStatus.RESOLVED.name
+                    }
+                }
+                if (activeAdvisory != null) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF7F1D1D),
+                        border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = if (profileErrorMsg != null) 64.dp else 6.dp)
+                            .fillMaxWidth()
+                            .clickable { activeProfileSubScreen = ProfileSubScreen.PRIVACY_CENTER }
+                            .testTag("dpdp_breach_advisory_banner")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Security Advisory: ${activeAdvisory.title} — Tap for details",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "VIEW",
+                                color = Color(0xFFFDE68A),
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(start = 8.dp)
                             )
                         }
                     }
@@ -1168,7 +1503,7 @@ private fun AuthenticatedStarFireApp(
                 CreateRoomSheetContent(
                     isBusy = isBusy,
                     onSubmit = { title, category, themeKey, announcement ->
-                        mainViewModel.createRoom(title, category, themeKey, announcement) { newRoomId ->
+                        mainViewModel.createRoom(title, category, themeKey, announcement, isAdmin = isSuperAdmin) { newRoomId ->
                             showCreateRoomSheet = false
                             activeRoomId = newRoomId
                         }

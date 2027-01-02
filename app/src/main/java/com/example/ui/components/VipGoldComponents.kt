@@ -106,11 +106,10 @@ fun VipObsidianBackdrop(
                 .height(290.dp)
                 .align(Alignment.TopCenter)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.bg_royal_gold_arch),
+            LocalDrawableImage(
+                resId = R.drawable.bg_royal_gold_arch,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize()
             )
             Box(

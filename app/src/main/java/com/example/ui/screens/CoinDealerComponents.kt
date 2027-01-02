@@ -262,8 +262,42 @@ fun CoinDealerCard(
                         RoleMedalArtwork(medalKey = "COIN_SELLER", size = 26.dp)
                         RoleTagArtwork(tagKey = "COIN_SELLER", height = 20.dp)
                         Text(dealer.countryFlag.ifBlank { "🇮🇳" }, fontSize = 13.sp)
+                        Spacer(modifier = Modifier.width(2.dp))
+                        val isOnline = dealer.isOnline
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isOnline) Color(0xFFECFDF5) else Color(0xFFF1F5F9),
+                            border = BorderStroke(0.8.dp, if (isOnline) Color(0xFF6EE7B7) else Color(0xFFCBD5E1))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isOnline) Color(0xFF10B981) else Color(0xFF94A3B8))
+                                )
+                                Text(
+                                    text = if (isOnline) "Online" else "Offline",
+                                    color = if (isOnline) Color(0xFF047857) else Color(0xFF64748B),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "ID: ${dealer.effectiveSellerId}",
+                        color = Color(0xFF5B189A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = "${formatFullNumber(dealer.ordersLast3Days)} orders have been dealt in the last 3 days",
                         color = Color(0xFF8C939D),
@@ -271,11 +305,31 @@ fun CoinDealerCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "Total sold ${dealer.totalSoldLabel.ifBlank { "0+ coins" }}",
-                        color = Color(0xFF8C939D),
-                        fontSize = 11.sp
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Total sold ${dealer.totalSoldLabel.ifBlank { "0+ coins" }}",
+                            color = Color(0xFF8C939D),
+                            fontSize = 11.sp
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFFFFF8E1),
+                            border = BorderStroke(0.8.dp, Color(0xFFFFD54F))
+                        ) {
+                            Text(
+                                text = "Available Balance: ${formatFullNumber(dealer.tradingBalance)}",
+                                color = Color(0xFFB45309),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
                 if (onEdit != null) {
                     IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_dealer_${dealer.id}")) {

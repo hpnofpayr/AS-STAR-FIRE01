@@ -183,7 +183,10 @@ fun AdminPanelScreen(
     onOpenManagerPanel: () -> Unit = {},
     onOpenMusicLibrary: () -> Unit = {},
     onOpenAssetStudio: () -> Unit = {},
-    onSendOfficialBroadcast: (title: String, body: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
+    onSendOfficialBroadcast: (title: String, body: String, targetCategory: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
+    onSendManagerNotice: (title: String, body: String, targetCountry: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
+    roomRankFrames: com.example.data.RoomRankFramesConfig = com.example.data.RoomRankFramesConfig(),
+    onSaveRankFrames: (top1Url: String, top2Url: String, top3Url: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     onUpdateUser: (userId: String, name: String, bio: String, coins: Long, vip: Int, svip: Int, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
     onPromoteUser: (user: UserProfile, role: ManagerRole, region: String, targetCoins: Long, onDone: () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onEnterRoom: (String) -> Unit = {},
@@ -260,6 +263,7 @@ fun AdminPanelScreen(
     var revenueRange by remember { mutableStateOf("Last 7 Days") }
     var selectedRankTab by remember { mutableStateOf("Wealth") }
     var showBroadcastDialog by remember { mutableStateOf(false) }
+    var showRankFramesDialog by remember { mutableStateOf(false) }
     var selectedUserForEdit by remember { mutableStateOf<UserProfile?>(null) }
     var userSearchQuery by remember { mutableStateOf("") }
     var permSearchQuery by remember { mutableStateOf("") }
@@ -517,6 +521,7 @@ fun AdminPanelScreen(
                         onOpenMusicLibrary = onOpenMusicLibrary,
                         onOpenContentStudio = onOpenContentStudio,
                         onOpenAssetStudio = onOpenAssetStudio,
+                        onOpenRankFrames = { showRankFramesDialog = true },
                         onEnterRoom = onEnterRoom,
                         onCloseRoom = onCloseRoom,
                         onApproveTopUp = onApproveTopUp,
@@ -600,6 +605,9 @@ fun AdminPanelScreen(
     }
 
     if (showBroadcastDialog) {
+        var channel by remember { mutableStateOf("OFFICIAL") }
+        var selectedCategory by remember { mutableStateOf("ALL") }
+        var selectedCountry by remember { mutableStateOf("GLOBAL") }
         var title by remember { mutableStateOf("") }
         var body by remember { mutableStateOf("") }
         AlertDialog(
@@ -607,12 +615,82 @@ fun AdminPanelScreen(
             containerColor = AdminPalette.CardBg,
             titleContentColor = Color.White,
             textContentColor = AdminPalette.TextSecondary,
-            title = { Text("Send System Notification", fontWeight = FontWeight.ExtraBold) },
+            title = { Text("Send Live Notification", fontWeight = FontWeight.ExtraBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf("OFFICIAL" to "Official Notice", "MANAGER" to "Manager Notice").forEach { (key, label) ->
+                            val selected = channel == key
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) AdminPalette.OrangeActiveStart else Color(0xFF1A1038),
+                                border = BorderStroke(1.dp, if (selected) AdminPalette.Gold else AdminPalette.CardBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clickable { channel = key }
+                                    .testTag("admin_notice_channel_${key.lowercase()}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    if (channel == "OFFICIAL") {
+                        Text("Target Category", color = AdminPalette.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(com.example.data.OfficialTargetCategories, key = { it.first }) { (key, label) ->
+                                val sel = selectedCategory == key
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (sel) AdminPalette.Gold else Color(0xFF1A1038),
+                                    border = BorderStroke(1.dp, if (sel) AdminPalette.GoldBright else AdminPalette.CardBorder),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable { selectedCategory = key }
+                                        .testTag("admin_notice_cat_${key.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text(
+                                            text = label,
+                                            color = if (sel) Color(0xFF1A0F00) else Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Text("Target Country", color = AdminPalette.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(com.example.data.ManagerNotificationCountries, key = { it.first }) { (key, label) ->
+                                val sel = selectedCountry == key
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (sel) AdminPalette.Cyan else Color(0xFF1A1038),
+                                    border = BorderStroke(1.dp, if (sel) Color.White else AdminPalette.CardBorder),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .clickable { selectedCountry = key }
+                                        .testTag("admin_notice_country_${key.lowercase().replace(" ", "_")}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text(
+                                            text = "🌍 $label",
+                                            color = if (sel) Color(0xFF04222D) else Color.White,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = title,
-                        onValueChange = { if (it.length <= 50) title = it },
+                        onValueChange = { if (it.length <= 60) title = it },
                         label = { Text("Title", color = AdminPalette.TextSecondary) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -625,7 +703,7 @@ fun AdminPanelScreen(
                     )
                     OutlinedTextField(
                         value = body,
-                        onValueChange = { if (it.length <= 120) body = it },
+                        onValueChange = { if (it.length <= 240) body = it },
                         label = { Text("Message", color = AdminPalette.TextSecondary) },
                         maxLines = 3,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -644,17 +722,27 @@ fun AdminPanelScreen(
                         val cleanTitle = title.trim()
                         val cleanBody = body.trim().ifBlank { "Official AS Star Fire announcement" }
                         if (cleanTitle.isNotEmpty()) {
-                            onSendOfficialBroadcast(cleanTitle, cleanBody) {
-                                notifications.add(
-                                    0,
-                                    AdminNotice("LIVE", Color(0xFF00C853), cleanTitle, cleanBody, "Just now")
-                                )
-                                showBroadcastDialog = false
+                            if (channel == "OFFICIAL") {
+                                onSendOfficialBroadcast(cleanTitle, cleanBody, selectedCategory) {
+                                    notifications.add(
+                                        0,
+                                        AdminNotice("OFFICIAL:$selectedCategory", Color(0xFF00C853), cleanTitle, cleanBody, "Just now")
+                                    )
+                                    showBroadcastDialog = false
+                                }
+                            } else {
+                                onSendManagerNotice(cleanTitle, cleanBody, selectedCountry) {
+                                    notifications.add(
+                                        0,
+                                        AdminNotice("MGR:$selectedCountry", Color(0xFF38BDF8), cleanTitle, cleanBody, "Just now")
+                                    )
+                                    showBroadcastDialog = false
+                                }
                             }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.OrangeActiveStart),
-                    modifier = Modifier.testTag("admin_notice_send_button")
+                    modifier = Modifier.height(48.dp).testTag("admin_notice_send_button")
                 ) {
                     Text("Send Live", color = Color.White, fontWeight = FontWeight.Bold)
                 }
@@ -662,6 +750,76 @@ fun AdminPanelScreen(
             dismissButton = {
                 TextButton(onClick = { showBroadcastDialog = false }) {
                     Text("Cancel", color = AdminPalette.TextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showRankFramesDialog) {
+        var top1Url by remember(roomRankFrames) { mutableStateOf(roomRankFrames.top1FrameUrl) }
+        var top2Url by remember(roomRankFrames) { mutableStateOf(roomRankFrames.top2FrameUrl) }
+        var top3Url by remember(roomRankFrames) { mutableStateOf(roomRankFrames.top3FrameUrl) }
+        AlertDialog(
+            onDismissRequest = { showRankFramesDialog = false },
+            containerColor = AdminPalette.CardBg,
+            titleContentColor = Color.White,
+            textContentColor = AdminPalette.TextSecondary,
+            title = { Text("Top 1 / 2 / 3 Room Rank Frames", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Leave blank to use custom built-in Gold / Silver / Bronze frames, or paste HTTPS PNG URLs to override live.",
+                        fontSize = 11.sp,
+                        color = AdminPalette.TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = top1Url,
+                        onValueChange = { top1Url = it.take(500) },
+                        label = { Text("Top 1 Frame URL (Gold)", color = AdminPalette.GoldBright) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_rank_frame_1")
+                    )
+                    OutlinedTextField(
+                        value = top2Url,
+                        onValueChange = { top2Url = it.take(500) },
+                        label = { Text("Top 2 Frame URL (Silver/Azure)", color = AdminPalette.Cyan) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_rank_frame_2")
+                    )
+                    OutlinedTextField(
+                        value = top3Url,
+                        onValueChange = { top3Url = it.take(500) },
+                        label = { Text("Top 3 Frame URL (Bronze)", color = Color(0xFFFFB74D)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_rank_frame_3")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveRankFrames(top1Url, top2Url, top3Url) {
+                            showRankFramesDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.GoldDeep),
+                    modifier = Modifier.height(48.dp).testTag("admin_rank_frame_save")
+                ) {
+                    Text("Save Live", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        top1Url = ""
+                        top2Url = ""
+                        top3Url = ""
+                    }) {
+                        Text("Reset Default", color = AdminPalette.Cyan)
+                    }
+                    TextButton(onClick = { showRankFramesDialog = false }) {
+                        Text("Cancel", color = AdminPalette.TextSecondary)
+                    }
                 }
             }
         )
@@ -1560,6 +1718,7 @@ private fun AdminSectionDetailView(
     onOpenMusicLibrary: () -> Unit,
     onOpenContentStudio: () -> Unit,
     onOpenAssetStudio: () -> Unit,
+    onOpenRankFrames: () -> Unit,
     onEnterRoom: (String) -> Unit,
     onCloseRoom: (String) -> Unit,
     onApproveTopUp: (TopUpRequest) -> Unit,
@@ -2089,8 +2248,11 @@ private fun AdminSectionDetailView(
                             Text("• Owner Panel ID: 100001 (Reserved) · Users start at 100002", color = AdminPalette.Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("• Active Admin Account: ${currentProfile?.displayName ?: "Super Admin"}", color = AdminPalette.TextSecondary, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Button(onClick = onOpenVip, colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.Purple), modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = onOpenVip, colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.Purple), modifier = Modifier.fillMaxWidth().height(48.dp)) {
                                 Text("Manage VIP / SVIP Privileges", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            Button(onClick = onOpenRankFrames, colors = ButtonDefaults.buttonColors(containerColor = AdminPalette.GoldDeep), modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_open_rank_frames")) {
+                                Text("Top 1 / 2 / 3 Room Rank Frames (Upload / Override)", color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

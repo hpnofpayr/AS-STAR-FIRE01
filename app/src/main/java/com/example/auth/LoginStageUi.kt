@@ -196,8 +196,8 @@ internal fun LoginStageBackdrop(modifier: Modifier = Modifier) {
     )
 
     Box(modifier = modifier.fillMaxSize().background(Color(0xFF050403))) {
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(id = com.example.R.drawable.bg_royal_gold_arch),
+        com.example.ui.components.LocalDrawableImage(
+            resId = com.example.R.drawable.bg_royal_gold_arch,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             modifier = Modifier.fillMaxSize()

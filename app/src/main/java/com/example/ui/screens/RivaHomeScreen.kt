@@ -109,6 +109,7 @@ fun RivaHomeScreen(
     onOpenAdminPanel: () -> Unit = {},
     onOpenMusicLibrary: () -> Unit = {},
     verifyRoomPassword: (String, String) -> Boolean = { _, _ -> true },
+    roomRankFrames: com.example.data.RoomRankFramesConfig = com.example.data.RoomRankFramesConfig(),
     modifier: Modifier = Modifier,
 ) {
     var searchText by remember { mutableStateOf("") }
@@ -174,11 +175,10 @@ fun RivaHomeScreen(
                 .height(300.dp)
                 .align(Alignment.TopCenter)
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.bg_royal_gold_arch),
+            com.example.ui.components.LocalDrawableImage(
+                resId = R.drawable.bg_royal_gold_arch,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alignment = Alignment.TopCenter,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
@@ -324,8 +324,8 @@ fun RivaHomeScreen(
                                     .clickable { onOpenEvents() }
                                     .testTag("home_banner_weekly_star")
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.img_banner_weekly_star),
+                                com.example.ui.components.LocalDrawableImage(
+                                    resId = R.drawable.img_banner_weekly_star,
                                     contentDescription = "Weekly Star Event",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -479,6 +479,7 @@ fun RivaHomeScreen(
                     HomeRankedRoomCard(
                         rank = idx + 1,
                         room = room,
+                        rankFrames = roomRankFrames,
                         onJoin = { previewRoom = room }
                     )
                 }

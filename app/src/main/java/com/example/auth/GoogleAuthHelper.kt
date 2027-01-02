@@ -463,8 +463,8 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         .fillMaxWidth(0.96f)
                         .height(74.dp)
                 )
-                Image(
-                    painter = painterResource(id = R.drawable.img_login_emblem),
+                com.example.ui.components.LocalDrawableImage(
+                    resId = R.drawable.img_login_emblem,
                     contentDescription = "AS Star Fire Logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier

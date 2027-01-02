@@ -146,6 +146,7 @@ fun WalletScreen(
     onSendDealerChat: (String, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
     onShowMessage: (String) -> Unit = {},
     onOpenAdminDealers: () -> Unit = {},
+    onOpenCoinSellerWithdrawal: () -> Unit = {},
     initialTab: String = "COINS",
     onSelectTab: (MainTab) -> Unit = {},
     onBack: () -> Unit,
@@ -261,6 +262,7 @@ fun WalletScreen(
                     onOpenChannel = { activeChannelSheet = it },
                     onOpenCustomerService = onOpenResellers,
                     onOpenAdminDealers = onOpenAdminDealers,
+                    onOpenCoinSellerWithdrawal = onOpenCoinSellerWithdrawal,
                     onChatDealer = { activeChatDealer = it },
                     onWhatsAppDealer = { dealer ->
                         openWhatsAppForDealer(
@@ -504,6 +506,7 @@ private fun CoinsTabContent(
     onOpenChannel: (TopUpMethod) -> Unit,
     onOpenCustomerService: () -> Unit,
     onOpenAdminDealers: () -> Unit,
+    onOpenCoinSellerWithdrawal: () -> Unit,
     onChatDealer: (ResellerListing) -> Unit,
     onWhatsAppDealer: (ResellerListing) -> Unit,
 ) {
@@ -697,6 +700,90 @@ private fun CoinsTabContent(
                             }
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = WalletGoldEnd)
+                    }
+                }
+            }
+
+            // Coin Seller Withdrawal Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFF5F0FF),
+                    border = BorderStroke(1.2.dp, Color(0xFFD6BCFA)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenCoinSellerWithdrawal)
+                        .testTag("wallet_coin_seller_withdrawal_card")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF6A1B9A), Color(0xFF9C4DFF))
+                                        )
+                                    )
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SwapHoriz,
+                                    contentDescription = "Coin Seller Withdrawal",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Coin Seller Withdrawal",
+                                    color = WalletTextPrimary,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Withdraw your Diamonds via Coin Seller (\$)",
+                                    color = Color(0xFF6B46C1),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0xFF6A1B9A)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Withdraw",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }

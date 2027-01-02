@@ -947,29 +947,78 @@ class StarFireRepository(
         )
     }
 
+    /**
+     * Checks if the current user already owns a room (LIVE or ENDED).
+     * Non-admin hosts are strictly limited to ONE room ever — ended rooms are reactivated automatically.
+     */
+    suspend fun findAndReactivateMyRoom(): String? {
+        val uid = auth.currentUser?.uid ?: return null
+        val snap = runCatching {
+            db.collection("rooms")
+                .whereEqualTo("hostId", uid)
+                .limit(1)
+                .get()
+                .await()
+        }.getOrNull() ?: return null
+        val doc = snap.documents.firstOrNull() ?: return null
+        if (doc.getString("status") != "LIVE") {
+            runCatching {
+                doc.reference.update(
+                    mapOf(
+                        "status" to "LIVE",
+                        "activeCount" to 1L,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            }
+        }
+        return doc.id
+    }
+
+    fun observeRoomRankFrames(): Flow<RoomRankFramesConfig> =
+        db.collection("room_settings")
+            .document("rank_frames")
+            .snapshots()
+            .map { snap -> snap.toObject(RoomRankFramesConfig::class.java) ?: RoomRankFramesConfig() }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                emit(RoomRankFramesConfig())
+            }
+
+    suspend fun saveRoomRankFrames(top1Url: String, top2Url: String, top3Url: String): Result<String> = runCatching {
+        auth.currentUser?.uid ?: error("Not signed in")
+        db.collection("room_settings")
+            .document("rank_frames")
+            .set(
+                mapOf(
+                    "top1FrameUrl" to top1Url.trim().take(500),
+                    "top2FrameUrl" to top2Url.trim().take(500),
+                    "top3FrameUrl" to top3Url.trim().take(500),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            )
+            .await()
+        "Top 1/2/3 room frames updated live!"
+    }
+
     suspend fun createRoom(
         title: String,
         category: RoomCategory,
         themeKey: RoomThemeKey,
         announcement: String,
         hostProfile: UserProfile,
+        isAdmin: Boolean = false,
     ): Result<String> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
         val cleanTitle = title.trim().take(60)
         if (cleanTitle.length < 2) return Result.failure(IllegalArgumentException("Room title must be at least 2 characters"))
         val cleanAnnouncement = announcement.trim().take(160)
-        // One ID = Only One LIVE Room: if user already has a LIVE room, return it directly!
-        val existingSnap = runCatching {
-            db.collection("rooms")
-                .whereEqualTo("hostId", uid)
-                .whereEqualTo("status", "LIVE")
-                .limit(1)
-                .get()
-                .await()
-        }.getOrNull()
-        val existingId = existingSnap?.documents?.firstOrNull()?.id
-        if (!existingId.isNullOrBlank()) {
-            return Result.success(existingId)
+        // One Host = One Room Ever (multiple rooms allowed ONLY for Super Admin)
+        if (!isAdmin) {
+            val existingId = findAndReactivateMyRoom()
+            if (!existingId.isNullOrBlank()) {
+                return Result.success(existingId)
+            }
         }
         val roomRef = db.collection("rooms").document()
         val roomId = roomRef.id

@@ -514,14 +514,49 @@ data class GiftTransaction(
 data class WithdrawalRequest(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val userName: String = "",
+    val userDisplayId: String = "",
+    val txnId: String = "",
     val diamondsAmount: Long = 0L,
+    val dollarValue: Double = 0.0,
     val estimatedInr: Long = 0L,
     val method: String = WithdrawalMethod.UPI.name,
     val accountHandle: String = "",
     val dealerId: String = "",
     val dealerName: String = "",
+    val sellerNumericId: String = "",
     val status: String = "PENDING",
     @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CoinTradingRecord(
+    @DocumentId val id: String = "",
+    val sellerId: String = "",
+    val sellerName: String = "",
+    val counterpartyId: String = "",
+    val counterpartyName: String = "",
+    val counterpartyNumericId: String = "",
+    val counterpartyAvatarUrl: String = "",
+    val amount: Long = 0L,
+    val direction: String = "OUT", // OUT | IN | ADMIN_ADD
+    val note: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+const val CSW_MIN_WITHDRAWAL_DIAMONDS = 250_000L
+const val CSW_DIAMONDS_PER_USD = 50_000.0
+
+fun estimateCswDollars(diamonds: Long): Double =
+    (diamonds.coerceAtLeast(0L) / CSW_DIAMONDS_PER_USD)
+
+val CoinSellerWithdrawalPresets = listOf(
+    250_000L to "250K (\$5)",
+    500_000L to "500K (\$10)",
+    1_000_000L to "1M (\$20)",
+    2_500_000L to "2.5M (\$50)",
+    5_000_000L to "5M (\$100)",
 )
 
 @Keep
@@ -562,6 +597,9 @@ data class ResellerListing(
     val welcomeMessage: String = "Welcome to my coin shop! Send payment screenshot or tap Offline Top-Up below.",
     val rateNote: String = "",
     val dealerCode: String = "",
+    val sellerNumericId: String = "",
+    val tradingBalance: Long = 0L,
+    val isOnline: Boolean = true,
     val avatarUrl: String = "",
     val isOfficial: Boolean = true,
     val minPackCoins: Long = 500L,
@@ -572,6 +610,8 @@ data class ResellerListing(
 ) {
     val effectiveWhatsApp: String
         get() = whatsappNumber.ifBlank { contactHandle }
+    val effectiveSellerId: String
+        get() = sellerNumericId.ifBlank { dealerCode.ifBlank { id.take(6).uppercase() } }
 }
 
 @Keep

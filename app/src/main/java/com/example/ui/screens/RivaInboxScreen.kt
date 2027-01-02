@@ -81,10 +81,11 @@ fun RivaInboxScreen(
     onReactMessage: (String, String) -> Unit,
     onDeleteMessage: (String) -> Unit,
     onReportMessage: (String, String) -> Unit,
+    isAdmin: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val uid = profile?.userId.orEmpty()
-    val tabs = listOf("Messages", "Friends", "Requests", "Notifications", "Official", "Interactions")
+    val tabs = listOf("Messages", "Friends", "Requests", "System", "Official", "Manager")
     var activeTab by remember { mutableStateOf(0) }
     var activeChatUser by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -92,7 +93,27 @@ fun RivaInboxScreen(
     val pendingReqs = friendRequests.filter { it.toUserId == uid && it.status == "PENDING" }
     val acceptedFriendIds = friendRequests.filter { it.status == "ACCEPTED" && (it.fromUserId == uid || it.toUserId == uid) }
         .map { if (it.fromUserId == uid) it.toUserId else it.fromUserId }.toSet()
-    val officialNotifs = notifications.filter { it.type == "OFFICIAL" }
+    val visibleNotifs = remember(notifications, profile, isAdmin) {
+        notifications.filter { n ->
+            n.isVisibleTo(
+                userId = uid,
+                userCountry = profile?.country.orEmpty(),
+                userActiveTag = profile?.activeTag.orEmpty(),
+                vipLevel = profile?.vipLevel ?: 0L,
+                svipLevel = profile?.svipLevel ?: 0L,
+                isAdmin = isAdmin,
+            )
+        }
+    }
+    val systemNotifs = remember(visibleNotifs) {
+        visibleNotifs.filter { it.resolvedChannel == com.example.data.NotificationChannel.SYSTEM }
+    }
+    val officialNotifs = remember(visibleNotifs) {
+        visibleNotifs.filter { it.resolvedChannel == com.example.data.NotificationChannel.OFFICIAL }
+    }
+    val managerNotifs = remember(visibleNotifs) {
+        visibleNotifs.filter { it.resolvedChannel == com.example.data.NotificationChannel.MANAGER }
+    }
     val giftHistory = (giftHistoryState as? UiState.Success)?.data.orEmpty()
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -107,18 +128,28 @@ fun RivaInboxScreen(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
             )
 
-            // 6 Top Tabs
+            // 6 Top Tabs (Messages, Friends, Requests, System, Official, Manager)
             LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(tabs.indices.toList()) { idx ->
                     val sel = activeTab == idx
-                    val label = if (idx == 2 && pendingReqs.isNotEmpty()) "${tabs[idx]} (${pendingReqs.size})" else tabs[idx]
+                    val badgeCount = when (idx) {
+                        2 -> pendingReqs.size
+                        3 -> systemNotifs.count { !it.read }
+                        4 -> officialNotifs.count { !it.read }
+                        5 -> managerNotifs.count { !it.read }
+                        else -> 0
+                    }
+                    val label = if (badgeCount > 0) "${tabs[idx]} ($badgeCount)" else tabs[idx]
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = if (sel) VipGoldRoyal.copy(alpha = 0.3f) else VipCardDarkElevated,
                         border = BorderStroke(1.dp, if (sel) VipGoldHighlight else VipGoldDeep),
-                        modifier = Modifier.height(38.dp).clickable { activeTab = idx }.testTag("inbox_tab_$idx")
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clickable { activeTab = idx }
+                            .testTag("inbox_tab_${tabs[idx].lowercase()}")
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
                             Text(label, fontSize = 12.sp, color = if (sel) VipGoldHighlight else VipTextMuted, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -194,33 +225,67 @@ fun RivaInboxScreen(
                         }
                     }
                     3 -> {
-                        if (notifications.isEmpty()) {
-                            item { VipEmptyStateCard("🔔", "All Caught Up", "Followers, gifts, CP & room invites show up here.") }
+                        // System Notifications: gifts, likes, follows, agency/host assignments & app events
+                        if (systemNotifs.isEmpty() && giftHistory.isEmpty()) {
+                            item { VipEmptyStateCard("🔔", "No System Alerts", "Gifts, likes, follows, agency & room activity appear here.") }
                         } else {
-                            items(notifications, key = { it.id }) { n ->
+                            items(systemNotifs, key = { it.id }) { n ->
                                 VipGoldCard(contentPadding = 12.dp) {
-                                    VipLevelPill(n.type, VipGoldBright)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        VipLevelPill("SYSTEM", VipGoldBright)
+                                        if (n.type.isNotBlank() && n.type != "SYSTEM") {
+                                            VipLevelPill(n.type.uppercase(), Color(0xFF60A5FA))
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(n.title, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
                                     Text(n.body, color = Color.White, fontSize = 12.sp)
                                 }
                             }
+                            if (giftHistory.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Recent Gift Activity",
+                                        color = VipGoldBright,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(top = 6.dp)
+                                    )
+                                }
+                                items(giftHistory.take(15), key = { "gift_${it.id}" }) { g ->
+                                    VipGoldCard(contentPadding = 12.dp) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            VipLevelPill("GIFT", Color(0xFFFB7185))
+                                            Text("${g.giftName} • ${g.coinCost} coins", color = VipGoldHighlight, fontWeight = FontWeight.Bold)
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(g.counterpartyName.ifBlank { g.direction }, color = VipTextMuted, fontSize = 11.sp)
+                                    }
+                                }
+                            }
                         }
                     }
                     4 -> {
+                        // Official Notifications: Admin panel broadcasts filtered by target role category
                         if (officialNotifs.isEmpty()) {
                             item {
                                 VipGoldCard {
                                     VipLevelPill("OFFICIAL", StarFireEmerald)
                                     Spacer(modifier = Modifier.height(6.dp))
-                                    Text("Welcome to RIVA LIVE • AS Star Fire!", color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
-                                    Text("Explore VIP 1–10 rewards, host live audio rooms, and join daily Grand Events.", color = Color.White, fontSize = 12.sp)
+                                    Text("Welcome to AS Star Fire!", color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
+                                    Text("Official announcements for your category (All, Official, Host, Agency, Coin Seller, VIP) appear here.", color = Color.White, fontSize = 12.sp)
                                 }
                             }
                         } else {
                             items(officialNotifs, key = { it.id }) { n ->
                                 VipGoldCard(contentPadding = 12.dp) {
-                                    VipLevelPill("OFFICIAL", StarFireEmerald)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        VipLevelPill("OFFICIAL", StarFireEmerald)
+                                        val catLabel = com.example.data.OfficialTargetCategories
+                                            .firstOrNull { it.first.equals(n.targetCategory, ignoreCase = true) }?.second
+                                            ?: "All Users"
+                                        VipLevelPill(catLabel.uppercase(), VipGoldBright)
+                                    }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(n.title, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
                                     Text(n.body, color = Color.White, fontSize = 12.sp)
@@ -229,13 +294,41 @@ fun RivaInboxScreen(
                         }
                     }
                     5 -> {
-                        if (giftHistory.isEmpty()) {
-                            item { VipEmptyStateCard("💝", "No Interactions Yet", "Likes, comments & gift interactions appear here.") }
+                        // Manager Notifications: Country-scoped manager notices (+ GLOBAL)
+                        val myCountry = profile?.country?.ifBlank { "Global" } ?: "Global"
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = VipCardDarkElevated,
+                                border = BorderStroke(1.dp, VipGoldDeep),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Region Filter: $myCountry • Showing $myCountry & Global Manager Notices",
+                                    color = VipGoldBright,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        if (managerNotifs.isEmpty()) {
+                            item {
+                                VipEmptyStateCard("🌍", "No Manager Notices", "Country-specific updates from your regional manager appear here.")
+                            }
                         } else {
-                            items(giftHistory.take(15), key = { it.id }) { g ->
+                            items(managerNotifs, key = { it.id }) { n ->
                                 VipGoldCard(contentPadding = 12.dp) {
-                                    Text("${g.giftName} • ${g.coinCost} coins", color = VipGoldHighlight, fontWeight = FontWeight.Bold)
-                                    Text(g.counterpartyName.ifBlank { g.direction }, color = VipTextMuted, fontSize = 11.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        VipLevelPill("MANAGER", Color(0xFF38BDF8))
+                                        val countryLabel = com.example.data.ManagerNotificationCountries
+                                            .firstOrNull { it.first.equals(n.targetCountry, ignoreCase = true) }?.second
+                                            ?: n.targetCountry.ifBlank { "GLOBAL" }
+                                        VipLevelPill("🌍 ${countryLabel.uppercase()}", VipGoldBright)
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(n.title, color = VipGoldHighlight, fontWeight = FontWeight.ExtraBold)
+                                    Text(n.body, color = Color.White, fontSize = 12.sp)
                                 }
                             }
                         }

@@ -6,14 +6,18 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
-// --- Store & Admin Asset Management Models (10 Categories) ---
+// --- Store / Royal Mall & Admin Asset Management Models ---
 enum class StoreAssetCategory(val label: String, val inventoryGroup: InventoryGroup) {
-    FRAMES("Profile Frames", InventoryGroup.FRAMES),
+    FRAMES("Avatar Frame", InventoryGroup.FRAMES),
+    RIDES("Rides", InventoryGroup.EFFECTS),
+    ENTRY_EFFECTS("Entry Banner", InventoryGroup.EFFECTS),
+    CHAT_BUBBLES("Bubble", InventoryGroup.EFFECTS),
+    ID_CARD("ID Card", InventoryGroup.TAGS),
+    MIC_WAVE("Mic Wave", InventoryGroup.EFFECTS),
+    PROFILE_CARD("Profile Card", InventoryGroup.BACKGROUNDS),
     BADGES("Badges", InventoryGroup.BADGES),
     TAGS("Tags", InventoryGroup.TAGS),
-    ENTRY_EFFECTS("Entry Effects", InventoryGroup.EFFECTS),
     NAME_EFFECTS("Name Effects", InventoryGroup.EFFECTS),
-    CHAT_BUBBLES("Chat Bubbles", InventoryGroup.EFFECTS),
     GIFTS("Gifts", InventoryGroup.GIFTS),
     BACKGROUNDS("Backgrounds", InventoryGroup.BACKGROUNDS),
     ROOM_DECORATIONS("Room Decor", InventoryGroup.BACKGROUNDS),
@@ -24,6 +28,36 @@ enum class StoreAssetCategory(val label: String, val inventoryGroup: InventoryGr
             entries.firstOrNull { it.name == raw } ?: FRAMES
     }
 }
+
+/**
+ * Exact Mall rotating wheel order matching the user's video, followed by
+ * all existing Store categories so every published item remains live & synced.
+ */
+val MallWheelCategories: List<StoreAssetCategory> = listOf(
+    StoreAssetCategory.FRAMES,
+    StoreAssetCategory.RIDES,
+    StoreAssetCategory.ENTRY_EFFECTS,
+    StoreAssetCategory.CHAT_BUBBLES,
+    StoreAssetCategory.ID_CARD,
+    StoreAssetCategory.MIC_WAVE,
+    StoreAssetCategory.PROFILE_CARD,
+    StoreAssetCategory.BADGES,
+    StoreAssetCategory.TAGS,
+    StoreAssetCategory.NAME_EFFECTS,
+    StoreAssetCategory.GIFTS,
+    StoreAssetCategory.BACKGROUNDS,
+    StoreAssetCategory.ROOM_DECORATIONS,
+    StoreAssetCategory.SPECIAL_ITEMS,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class RoomRankFramesConfig(
+    val top1FrameUrl: String = "",
+    val top2FrameUrl: String = "",
+    val top3FrameUrl: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
 
 enum class InventoryGroup(val label: String) {
     FRAMES("My Frames"),
@@ -294,4 +328,10 @@ val BuiltInExtendedStoreItems = listOf(
     ProfileAssetItem("bi_decor_curtain", "decor_silk_drape", "Black Gold Silk Curtain", StoreAssetCategory.ROOM_DECORATIONS.name, AssetFormat.PNG.name, 480L, "COINS", 30L, 2L, 0L, false, true, "", "Velvet stage drapes lined with metallic gold", 0xFF9C4DFF),
     ProfileAssetItem("bi_special_seal", "special_imperial_seal", "Imperial Jade Seal", StoreAssetCategory.SPECIAL_ITEMS.name, AssetFormat.SVG.name, 1200L, "COINS", 90L, 4L, 1L, false, true, "", "Rare emblem showcasing supreme VIP prestige", 0xFFFFE082),
     ProfileAssetItem("bi_special_key", "special_vip_key", "Golden Throne Key", StoreAssetCategory.SPECIAL_ITEMS.name, AssetFormat.SVG.name, 850L, "COINS", 60L, 2L, 0L, false, true, "", "Collector token granting glowing badge priority", 0xFFD4AF37),
+    // Mall wheel video-matched Rides & Mic Wave items
+    ProfileAssetItem("bi_ride_eagle", "ride_flaming_eagle", "Flaming Eagle", StoreAssetCategory.RIDES.name, AssetFormat.GIF.name, 1000000L, "COINS", 30L, 2L, 0L, false, true, "", "Blazing phoenix eagle swoops across the stage on entry", 0xFFFF7043),
+    ProfileAssetItem("bi_ride_transformers", "ride_transformers", "Transformers", StoreAssetCategory.RIDES.name, AssetFormat.APNG.name, 100000L, "COINS", 30L, 1L, 0L, false, true, "", "Electric cyber mecha arrival with lightning burst", 0xFF38BDF8),
+    ProfileAssetItem("bi_ride_racing", "ride_racing_car", "Racing Car", StoreAssetCategory.RIDES.name, AssetFormat.GIF.name, 5000000L, "COINS", 30L, 5L, 1L, false, true, "", "Neon supercar hyper-drift across the live party room", 0xFFEC4899),
+    ProfileAssetItem("bi_mic_blue_pulse", "mic_blue_pulse", "Blue Pulse", StoreAssetCategory.MIC_WAVE.name, AssetFormat.GIF.name, 300000L, "COINS", 30L, 0L, 0L, false, true, "", "Luminous electric-blue ripple ring around your mic seat", 0xFF60A5FA),
+    ProfileAssetItem("bi_mic_golden_sound", "mic_golden_sound", "Golden Sound", StoreAssetCategory.MIC_WAVE.name, AssetFormat.GIF.name, 300000L, "COINS", 30L, 1L, 0L, false, true, "", "Radiant royal-gold acoustic wave around your mic seat", 0xFFFFD54F),
 )

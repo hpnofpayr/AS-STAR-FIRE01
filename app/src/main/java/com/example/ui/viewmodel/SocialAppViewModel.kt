@@ -95,7 +95,7 @@ class SocialAppViewModel(
         val p = profile ?: return onFeedback("Profile is still loading.")
         viewModelScope.launch {
             _busy.value = true
-            val res = repo.createConfiguredRoom(req, p)
+            val res = repo.createConfiguredRoom(req, p, isAdmin = isSuperAdmin)
             _busy.value = false
             res.onSuccess { roomId ->
                 onFeedback("Room '${req.title}' is LIVE!")
@@ -156,6 +156,17 @@ class SocialAppViewModel(
     fun createEvent(title: String, category: String, description: String, rewards: String, onOk: () -> Unit = {}) =
         runMsg({ repo.createEvent(title, category, description, rewards) }, onOk)
 
-    fun sendOfficialNotice(title: String, body: String, onOk: () -> Unit = {}) =
-        runMsg({ repo.sendOfficialNotice(title, body) }, onOk)
+    fun sendOfficialNotice(
+        title: String,
+        body: String,
+        targetCategory: String = "ALL",
+        onOk: () -> Unit = {},
+    ) = runMsg({ repo.sendOfficialNotice(title, body, targetCategory) }, onOk)
+
+    fun sendManagerNotice(
+        title: String,
+        body: String,
+        targetCountry: String = "GLOBAL",
+        onOk: () -> Unit = {},
+    ) = runMsg({ repo.sendManagerNotice(title, body, targetCountry) }, onOk)
 }

@@ -190,6 +190,11 @@ service cloud.firestore {
              data.estimatedInr is int && data.estimatedInr >= 10 && data.estimatedInr <= 10000000 &&
              data.method in ['UPI', 'BANK', 'PAYTM', 'USDT', 'COIN_DEALER'] &&
              data.accountHandle is string && data.accountHandle.size() >= 3 && data.accountHandle.size() <= 80 &&
+             (!('userName' in data) || (data.userName is string && data.userName.size() <= 40)) &&
+             (!('userDisplayId' in data) || (data.userDisplayId is string && data.userDisplayId.size() <= 24)) &&
+             (!('txnId' in data) || (data.txnId is string && data.txnId.size() <= 40)) &&
+             (!('dollarValue' in data) || (data.dollarValue is number && data.dollarValue >= 0)) &&
+             (!('sellerNumericId' in data) || (data.sellerNumericId is string && data.sellerNumericId.size() <= 24)) &&
              (!('dealerId' in data) || (data.dealerId is string && data.dealerId.size() <= 128)) &&
              (!('dealerName' in data) || (data.dealerName is string && data.dealerName.size() <= 40)) &&
              data.status in ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
@@ -226,6 +231,9 @@ service cloud.firestore {
              (!('welcomeMessage' in data) || (data.welcomeMessage is string && data.welcomeMessage.size() <= 200)) &&
              (!('rateNote' in data) || (data.rateNote is string && data.rateNote.size() <= 160)) &&
              (!('dealerCode' in data) || (data.dealerCode is string && data.dealerCode.size() <= 16)) &&
+             (!('sellerNumericId' in data) || (data.sellerNumericId is string && data.sellerNumericId.size() <= 24)) &&
+             (!('tradingBalance' in data) || (data.tradingBalance is int && data.tradingBalance >= 0 && data.tradingBalance <= 10000000000)) &&
+             (!('isOnline' in data) || data.isOnline is bool) &&
              (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500)) &&
              (!('isOfficial' in data) || data.isOfficial is bool) &&
              data.minPackCoins is int && data.minPackCoins >= 100 && data.minPackCoins <= 100000000 &&
@@ -307,6 +315,14 @@ service cloud.firestore {
                            incoming().xp <= existing().xp + 500000
                          ) ||
                          (
+                           request.auth.uid != userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'updatedAt']) &&
+                           incoming().coins > existing().coins &&
+                           incoming().coins <= existing().coins + 10000000 &&
+                           getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins ==
+                             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins - (incoming().coins - existing().coins)
+                         ) ||
+                         (
                            isAdmin() &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'coins', 'diamonds', 'vipLevel', 'svipLevel', 'activeTag', 'activeBadge', 'faceVerified', 'faceHash', 'faceVerifiedAtMs', 'updatedAt'])
                          )
@@ -332,20 +348,21 @@ service cloud.firestore {
 
       // Private Diamond Withdrawal Request Ledger
       match /withdrawals/{withdrawalId} {
-        allow get: if (isOwner(userId) || isAdmin()) && isValidId(withdrawalId);
-        allow list: if isOwner(userId) || isAdmin();
+        allow get: if (isOwner(userId) || isAdmin() || (isSignedIn() && resource.data.dealerId == request.auth.uid)) && isValidId(withdrawalId);
+        allow list: if isOwner(userId) || isAdmin() || (isSignedIn() && resource.data.dealerId == request.auth.uid);
         allow create: if isOwner(userId) &&
                          isValidId(withdrawalId) &&
                          incoming().userId == userId &&
                          incoming().status == 'PENDING' &&
                          incoming().keys().hasAll(['userId', 'diamondsAmount', 'estimatedInr', 'method', 'accountHandle', 'status', 'createdAt']) &&
-                         incoming().keys().hasOnly(['userId', 'diamondsAmount', 'estimatedInr', 'method', 'accountHandle', 'dealerId', 'dealerName', 'status', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'userName', 'userDisplayId', 'txnId', 'diamondsAmount', 'dollarValue', 'estimatedInr', 'method', 'accountHandle', 'dealerId', 'dealerName', 'sellerNumericId', 'status', 'createdAt']) &&
                          isRecentTimestamp(incoming().createdAt) &&
                          isValidWithdrawal(incoming());
         allow update: if isValidId(withdrawalId) &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
                          (
                            (isAdmin() && incoming().status in ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']) ||
+                           (isSignedIn() && existing().dealerId == request.auth.uid && existing().status == 'PENDING' && incoming().status in ['APPROVED', 'REJECTED']) ||
                            (isOwner(userId) && existing().status == 'PENDING' && incoming().status == 'CANCELLED')
                          );
         allow delete: if false;
@@ -369,21 +386,61 @@ service cloud.firestore {
                          incoming().status in ['PENDING', 'APPROVED', 'REJECTED'];
         allow delete: if false;
       }
+
+      // DPDP Act 2023 §6/§9/§11/§12: Immutable Consent & Age-Gate Audit Ledger (Owner & Admin only)
+      match /privacy_consents/{consentId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(consentId);
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(consentId) &&
+                         incoming().userId == userId &&
+                         incoming().policyVersion is string &&
+                         incoming().policyVersion.size() >= 1 &&
+                         incoming().policyVersion.size() <= 32 &&
+                         incoming().ageVerified is bool &&
+                         incoming().isMinor is bool &&
+                         incoming().analyticsConsent is bool &&
+                         incoming().sessionReplayConsent == false &&
+                         incoming().biometricConsent is bool &&
+                         incoming().marketingConsent is bool &&
+                         (!('parentalConsentStatus' in incoming()) || incoming().parentalConsentStatus in ['NOT_REQUIRED', 'PENDING_VERIFICATION', 'VERIFIED', 'DENIED']) &&
+                         (!('guardianEmail' in incoming()) || (incoming().guardianEmail is string && incoming().guardianEmail.size() <= 120)) &&
+                         (!('guardianName' in incoming()) || (incoming().guardianName is string && incoming().guardianName.size() <= 60)) &&
+                         isRecentTimestamp(incoming().recordedAt);
+        allow update: if isAdmin() &&
+                         isValidId(consentId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['parentalConsentStatus']);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
     }
 
-    // --- Collection Group Admin Read Access ---
+    // --- Collection Group Admin & Assigned Seller Read Access ---
     match /{path=**}/withdrawals/{withdrawalId} {
-      allow get, list: if isAdmin();
+      allow get, list: if isAdmin() || (isSignedIn() && resource.data.dealerId == request.auth.uid);
     }
 
     match /{path=**}/topups/{topupId} {
       allow get, list: if isAdmin();
     }
 
+    // --- Immutable Coin Trading History Ledger ---
+    match /coin_trading_logs/{logId} {
+      allow get, list: if isSignedIn() &&
+                          (resource.data.sellerId == request.auth.uid ||
+                           resource.data.counterpartyId == request.auth.uid ||
+                           isAdmin());
+      allow create: if isSignedIn() && isValidId(logId) &&
+                       (incoming().sellerId == request.auth.uid || incoming().counterpartyId == request.auth.uid) &&
+                       incoming().amount is int && incoming().amount > 0 && incoming().amount <= 10000000 &&
+                       incoming().direction in ['OUT', 'IN', 'ADMIN_ADD'] &&
+                       isRecentTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
     // --- Live Party Rooms ---
     match /rooms/{roomId} {
       allow get: if isSignedIn() && isValidId(roomId);
-      allow list: if isSignedIn() && resource.data.status == 'LIVE';
+      allow list: if isSignedIn() && (resource.data.status == 'LIVE' || resource.data.hostId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() &&
                        isValidId(roomId) &&
@@ -398,15 +455,16 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
                        isValidId(roomId) &&
-                       existing().status == 'LIVE' &&
+                       (existing().status == 'LIVE' ||
+                        (existing().status == 'ENDED' && existing().hostId == request.auth.uid && incoming().status == 'LIVE')) &&
                        isValidRoom(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
                        isRecentTimestamp(incoming().updatedAt) &&
                        (
-                         // Host edits room metadata, seat layout, theme, music, YouTube, announcement, privacy, transfers host, or ends room
+                         // Host edits room metadata, seat layout, theme, music, YouTube, announcement, privacy, transfers host, ends or reactivates room
                          (
                            existing().hostId == request.auth.uid &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['hostId', 'hostName', 'hostAvatarUrl', 'title', 'description', 'category', 'themeKey', 'announcement', 'status', 'seatCount', 'pkActive', 'pkRedScore', 'pkBlueScore', 'musicTitle', 'musicPlaying', 'youtubeVideoId', 'youtubeTitle', 'country', 'countryFlag', 'language', 'privacy', 'passwordHash', 'welcomeMessage', 'entryEffect', 'welcomeAnimation', 'allowGuestJoin', 'allowInvites', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['hostId', 'hostName', 'hostAvatarUrl', 'title', 'description', 'category', 'themeKey', 'announcement', 'status', 'activeCount', 'seatCount', 'pkActive', 'pkRedScore', 'pkBlueScore', 'musicTitle', 'musicPlaying', 'youtubeVideoId', 'youtubeTitle', 'country', 'countryFlag', 'language', 'privacy', 'passwordHash', 'welcomeMessage', 'entryEffect', 'welcomeAnimation', 'allowGuestJoin', 'allowInvites', 'updatedAt'])
                          ) ||
                          // Any participant can switch room theme backdrop, room music state, or shared YouTube video
                          (
@@ -948,7 +1006,9 @@ service cloud.firestore {
                            isAdmin());
       allow create: if isSignedIn() && isValidId(notifId) &&
                        ((incoming().userId == 'ALL' && isAdmin()) ||
-                        (incoming().userId != 'ALL' && incoming().type != 'OFFICIAL' &&
+                        (incoming().userId != 'ALL' &&
+                         incoming().type != 'OFFICIAL' &&
+                         incoming().type != 'MANAGER' &&
                          ('senderId' in incoming()) && incoming().senderId == request.auth.uid));
       allow update: if isSignedIn() && isValidId(notifId) &&
                        existing().userId == request.auth.uid &&
@@ -1044,7 +1104,10 @@ service cloud.firestore {
     }
 
     match /gift_transactions/{txId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isSignedIn() &&
+                          (resource.data.senderId == request.auth.uid ||
+                           resource.data.recipientId == request.auth.uid ||
+                           isAdmin());
       allow create: if isSignedIn() && isValidId(txId) && incoming().senderId == request.auth.uid;
       allow update, delete: if false;
     }
@@ -1115,9 +1178,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // --- 1 Face = 1 Host/User ID Verification Registry ---
+    // --- 1 Face = 1 Host/User ID Verification Registry (DPDP §8(5) Hardened) ---
     match /face_verifications/{faceHash} {
-      allow get, list: if isSignedIn();
+      // Exact doc get allowed only for duplicate-hash check; listing other users' biometric signatures is blocked.
+      allow get: if isSignedIn() && isValidId(faceHash);
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
       allow create: if isSignedIn() &&
                        isValidId(faceHash) &&
                        incoming().ownerUid == request.auth.uid &&
@@ -1129,7 +1194,37 @@ service cloud.firestore {
                        (!('ownerName' in incoming()) || (incoming().ownerName is string && incoming().ownerName.size() <= 64)) &&
                        isRecentTimestamp(incoming().verifiedAt);
       allow update: if isAdmin();
-      allow delete: if isAdmin();
+      // Right to Erasure (DPDP §12): users can delete their own biometric record.
+      allow delete: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // --- DPDP Act 2023 §8(6) 72-Hour Data Breach Reporting & Advisory Pipeline ---
+    match /security_breach_reports/{incidentId} {
+      // Users can read only their own submitted reports or admin-published breach advisories.
+      allow get, list: if isSignedIn() &&
+                          (isAdmin() ||
+                           resource.data.reportedByUid == request.auth.uid ||
+                           resource.data.usersNotified == true);
+      allow create: if isSignedIn() &&
+                       isValidId(incidentId) &&
+                       incoming().reportedByUid == request.auth.uid &&
+                       incoming().title is string && incoming().title.size() >= 4 && incoming().title.size() <= 100 &&
+                       incoming().description is string && incoming().description.size() >= 8 && incoming().description.size() <= 600 &&
+                       incoming().severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+                       incoming().status in ['DETECTED', 'INVESTIGATING', 'CONTAINED', 'BOARD_NOTIFIED', 'RESOLVED'] &&
+                       (incoming().status == 'DETECTED' || isAdmin()) &&
+                       (incoming().usersNotified == false || isAdmin()) &&
+                       (incoming().dpbNotified == false || isAdmin()) &&
+                       incoming().discoveredAtMs is int && incoming().discoveredAtMs > 0 &&
+                       incoming().deadline72hMs is int && incoming().deadline72hMs == incoming().discoveredAtMs + 259200000 &&
+                       isRecentTimestamp(incoming().createdAt) &&
+                       isRecentTimestamp(incoming().updatedAt);
+      allow update: if isAdmin() &&
+                       isValidId(incidentId) &&
+                       incoming().status in ['DETECTED', 'INVESTIGATING', 'CONTAINED', 'BOARD_NOTIFIED', 'RESOLVED'] &&
+                       incoming().severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+                       isRecentTimestamp(incoming().updatedAt);
+      allow delete: if isAdmin() && isValidId(incidentId);
     }
   }
 }

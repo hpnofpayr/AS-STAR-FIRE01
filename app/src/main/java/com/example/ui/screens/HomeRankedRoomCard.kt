@@ -124,6 +124,7 @@ internal fun HomeRankedRoomCard(
     rank: Int,
     room: PartyRoom,
     onJoin: () -> Unit,
+    rankFrames: com.example.data.RoomRankFramesConfig = com.example.data.RoomRankFramesConfig(),
     modifier: Modifier = Modifier,
 ) {
     val cardBrush = when (rank) {
@@ -200,8 +201,8 @@ internal fun HomeRankedRoomCard(
                             )
                         }
                         themeRes != null -> {
-                            Image(
-                                painter = painterResource(themeRes),
+                            com.example.ui.components.LocalDrawableImage(
+                                resId = themeRes,
                                 contentDescription = room.title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
@@ -226,6 +227,15 @@ internal fun HomeRankedRoomCard(
                             )
                         }
                     }
+                }
+
+                if (rank in 1..3) {
+                    RoomRankFrameOverlay(
+                        rank = rank,
+                        customFrames = rankFrames,
+                        size = 86.dp,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
                 }
 
                 // Rank Number Hexagon Badge (1, 2, 3...)

@@ -44,8 +44,10 @@ import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Redeem
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -144,6 +146,9 @@ fun ProfileScreen(
     onOpenAdminAssets: () -> Unit = {},
     onOpenHostRoom: () -> Unit = {},
     onOpenFaceVerify: () -> Unit = {},
+    onOpenCoinTrading: () -> Unit = {},
+    isCoinSeller: Boolean = false,
+    onOpenPrivacyCenter: () -> Unit = {},
     onBackToHome: () -> Unit,
     isAdmin: Boolean = false,
     onShowMessage: (String) -> Unit,
@@ -581,6 +586,19 @@ fun ProfileScreen(
                         ProfileLightRow(Icons.Rounded.CardGiftcard, "Gift & Coin History", "View all records", { showGiftHistoryDialog = true }, "profile_row_gifts", iconRes = R.drawable.ic_star_coins)
                         ProfileLightRow(Icons.Rounded.Redeem, "Events & Grand Fest", "Live rewards & PK", onOpenEvents, "profile_row_events", iconRes = R.drawable.ic_star_party)
                         ProfileLightRow(Icons.Rounded.VerifiedUser, "Reseller Center", "Recharge & coin sellers", onOpenResellers, "profile_row_reseller", iconRes = R.drawable.ic_star_support)
+                        val showCoinTrading = isAdmin || isCoinSeller ||
+                            profile?.activeTag?.equals("COIN_SELLER", ignoreCase = true) == true ||
+                            profile?.activeBadge?.equals("COIN_SELLER", ignoreCase = true) == true
+                        if (showCoinTrading) {
+                            ProfileLightRow(
+                                icon = Icons.Rounded.SwapHoriz,
+                                title = "Coin Trading",
+                                subtitle = "Send coins & review withdrawals",
+                                onClick = onOpenCoinTrading,
+                                tag = "profile_row_coin_trading",
+                                iconRes = R.drawable.ic_star_coins
+                            )
+                        }
                         ProfileLightRow(Icons.Rounded.ManageAccounts, "Manager Panel", "Hierarchy & roles", onOpenManagerPanel, "profile_row_manager", iconRes = R.drawable.ic_star_family)
                         if (isAdmin) {
                             ProfileLightRow(Icons.Rounded.AutoAwesome, "Admin Asset Studio", "Publish PNG/GIF/APNG/SVG live", onOpenAdminAssets, "profile_row_admin_assets", iconRes = R.drawable.ic_star_store)
@@ -593,6 +611,14 @@ fun ProfileScreen(
                             onClick = onOpenFaceVerify,
                             tag = "profile_row_face_verify",
                             iconRes = R.drawable.ic_star_qr
+                        )
+                        ProfileLightRow(
+                            icon = Icons.Rounded.Shield,
+                            title = "Privacy & DPDP Center",
+                            subtitle = "Age Gate • Consent • 72h Breach",
+                            onClick = onOpenPrivacyCenter,
+                            tag = "profile_row_privacy_dpdp",
+                            iconRes = R.drawable.ic_star_system
                         )
                         ProfileLightRow(Icons.Rounded.Settings, "Settings", "Security, audio & account", { showSettingsDialog = true }, "profile_row_settings", iconRes = R.drawable.ic_star_settings)
                         ProfileLightRow(Icons.Rounded.Help, "Help & Support", "FAQ & assistance", { showHelpDialog = true }, "profile_row_help", iconRes = R.drawable.ic_star_help)

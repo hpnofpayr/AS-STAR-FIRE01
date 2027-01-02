@@ -170,6 +170,8 @@ fun VoiceRoomScreen(
     onOpenMusicLibrary: () -> Unit = {},
     onToggleFollow: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onOpenRecharge: () -> Unit = {},
+    roomRank: Int = 0,
+    roomRankFrames: com.example.data.RoomRankFramesConfig = com.example.data.RoomRankFramesConfig(),
     onBack: () -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
@@ -449,7 +451,9 @@ fun VoiceRoomScreen(
                 },
                 onOpenOnlineUsers = { showOnlineSheet = true },
                 onShare = { onShowMessage("Room link copied: ID ${room?.roomCode?.ifBlank { room.id.take(6).uppercase() }.orEmpty()}") },
-                onMoreOptions = { showToolboxSheet = true }
+                onMoreOptions = { showToolboxSheet = true },
+                roomRank = roomRank,
+                roomRankFrames = roomRankFrames
             )
 
             // Compact Agora HD Voice Live status, network quality, deafen & speakerphone strip

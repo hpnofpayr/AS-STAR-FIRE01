@@ -153,11 +153,10 @@ fun RoyalCastleBackdrop(modifier: Modifier = Modifier) {
                 .height(290.dp)
                 .align(Alignment.TopCenter)
         ) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(id = R.drawable.bg_royal_gold_arch),
+            LocalDrawableImage(
+                resId = R.drawable.bg_royal_gold_arch,
                 contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                alignment = Alignment.TopCenter,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             Box(

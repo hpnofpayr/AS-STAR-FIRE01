@@ -197,17 +197,93 @@ data class DirectMessage(
     @ServerTimestamp val createdAt: Timestamp? = null,
 )
 
+enum class NotificationChannel(val label: String) {
+    SYSTEM("System"),
+    OFFICIAL("Official"),
+    MANAGER("Manager"),
+}
+
+val OfficialTargetCategories = listOf(
+    "ALL" to "All Users",
+    "OFFICIAL" to "Officials",
+    "HOST" to "Hosts",
+    "AGENCY" to "Agencies",
+    "COIN_SELLER" to "Coin Sellers",
+    "VIP" to "VIP / SVIP",
+)
+
+val ManagerNotificationCountries = listOf(
+    "GLOBAL" to "Global (All Countries)",
+    "India" to "India",
+    "Pakistan" to "Pakistan",
+    "Bangladesh" to "Bangladesh",
+    "UAE" to "UAE",
+    "Saudi Arabia" to "Saudi Arabia",
+    "USA" to "USA",
+    "UK" to "UK",
+    "Nepal" to "Nepal",
+    "Indonesia" to "Indonesia",
+)
+
 @Keep
 @IgnoreExtraProperties
 data class NotificationItem(
     @DocumentId val id: String = "",
     val userId: String = "",
-    val type: String = "OFFICIAL", // FOLLOWER, FRIEND, CP, FAMILY, ROOM_INVITE, GIFT, EVENT, OFFICIAL
+    val type: String = "OFFICIAL", // FOLLOWER, FRIEND, CP, FAMILY, ROOM_INVITE, GIFT, AGENCY, LIKE, OFFICIAL, MANAGER
+    val channel: String = "", // SYSTEM, OFFICIAL, MANAGER (blank falls back based on type)
+    val targetCategory: String = "ALL", // ALL, OFFICIAL, HOST, AGENCY, COIN_SELLER, VIP
+    val targetCountry: String = "GLOBAL", // GLOBAL or exact country name
     val title: String = "",
     val body: String = "",
+    val senderId: String = "",
     val read: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
-)
+) {
+    val resolvedChannel: NotificationChannel
+        get() = when {
+            channel.equals("MANAGER", ignoreCase = true) || type.equals("MANAGER", ignoreCase = true) -> NotificationChannel.MANAGER
+            channel.equals("OFFICIAL", ignoreCase = true) || type.equals("OFFICIAL", ignoreCase = true) -> NotificationChannel.OFFICIAL
+            else -> NotificationChannel.SYSTEM
+        }
+
+    fun isVisibleTo(
+        userId: String,
+        userCountry: String,
+        userActiveTag: String,
+        vipLevel: Long,
+        svipLevel: Long,
+        isAdmin: Boolean,
+        isHost: Boolean = false,
+        isAgency: Boolean = false,
+    ): Boolean {
+        if (isAdmin) return true
+        // Direct user notifications are always visible to their owner
+        if (this.userId == userId) return true
+        if (this.userId != "ALL") return false
+
+        return when (resolvedChannel) {
+            NotificationChannel.MANAGER -> {
+                val target = targetCountry.trim()
+                target.isBlank() ||
+                    target.equals("GLOBAL", ignoreCase = true) ||
+                    target.equals(userCountry.trim(), ignoreCase = true)
+            }
+            NotificationChannel.OFFICIAL -> {
+                when (targetCategory.uppercase()) {
+                    "", "ALL" -> true
+                    "OFFICIAL" -> userActiveTag.contains("OFFICIAL", ignoreCase = true) || userActiveTag.contains("ADMIN", ignoreCase = true)
+                    "HOST" -> isHost || userActiveTag.contains("HOST", ignoreCase = true)
+                    "AGENCY" -> isAgency || userActiveTag.contains("AGENCY", ignoreCase = true)
+                    "COIN_SELLER" -> userActiveTag.contains("COIN_SELLER", ignoreCase = true) || userActiveTag.contains("SELLER", ignoreCase = true)
+                    "VIP" -> vipLevel > 0L || svipLevel > 0L
+                    else -> true
+                }
+            }
+            NotificationChannel.SYSTEM -> this.userId == userId || this.userId == "ALL"
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

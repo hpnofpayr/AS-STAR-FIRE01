@@ -187,6 +187,7 @@ fun ManagerPanelScreen(
         parentId: String,
         onDone: () -> Unit,
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSendManagerNotice: (title: String, body: String, targetCountry: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
 ) {
     var activeTab by remember { mutableStateOf(ManagerTab.HOME) }
     var drillStack by remember { mutableStateOf<List<ManagerMember>>(emptyList()) }
@@ -196,6 +197,7 @@ fun ManagerPanelScreen(
     var memberPendingRemove by remember { mutableStateOf<ManagerMember?>(null) }
     var preselectedCreateRole by remember { mutableStateOf<ManagerRole?>(null) }
     var promoteRoleTarget by remember { mutableStateOf<ManagerRole?>(null) }
+    var showCountryNoticeDialog by remember { mutableStateOf(false) }
 
     val users = (leaderboardState as? UiState.Success)?.data.orEmpty()
     val rawMembers = (membersState as? UiState.Success)?.data.orEmpty()
@@ -444,15 +446,12 @@ fun ManagerPanelScreen(
                             }
                         }
                     }
-                } else {
-                    IconButton(
-                        onClick = {
-                            onShowMessage("${subtreeMembers.size} team members · $roomsCount live rooms")
-                        },
-                        modifier = Modifier.testTag("manager_bell_button")
-                    ) {
-                        Icon(Icons.Rounded.Notifications, contentDescription = "Alerts", tint = MgmtTheme.GoldBright)
-                    }
+                }
+                IconButton(
+                    onClick = { showCountryNoticeDialog = true },
+                    modifier = Modifier.testTag("manager_send_notice_button")
+                ) {
+                    Icon(Icons.Rounded.Notifications, contentDescription = "Send Country Notice", tint = MgmtTheme.GoldBright)
                 }
             }
 
@@ -463,6 +462,101 @@ fun ManagerPanelScreen(
                     .height(2.dp)
                     .background(Brush.horizontalGradient(listOf(MgmtTheme.Gold, Color.White, MgmtTheme.Gold)))
             )
+
+            if (showCountryNoticeDialog) {
+                var selectedCountry by remember {
+                    mutableStateOf(
+                        com.example.data.ManagerNotificationCountries
+                            .firstOrNull { it.first.equals(currentProfile?.country, ignoreCase = true) }?.first
+                            ?: "GLOBAL"
+                    )
+                }
+                var noticeTitle by remember { mutableStateOf("") }
+                var noticeBody by remember { mutableStateOf("") }
+                AlertDialog(
+                    onDismissRequest = { showCountryNoticeDialog = false },
+                    containerColor = Color(0xFF1E0B42),
+                    title = { Text("Send Country Manager Notice", color = MgmtTheme.GoldBright, fontWeight = FontWeight.ExtraBold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Only users in the selected country (or Global) receive this notice.", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(com.example.data.ManagerNotificationCountries, key = { it.first }) { (key, label) ->
+                                    val sel = selectedCountry == key
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (sel) MgmtTheme.Gold else Color(0xFF2B135C),
+                                        border = BorderStroke(1.dp, if (sel) Color.White else MgmtTheme.Gold.copy(alpha = 0.45f)),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .clickable { selectedCountry = key }
+                                            .testTag("mgr_notice_country_${key.lowercase().replace(" ", "_")}")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                            Text(
+                                                text = "🌍 $label",
+                                                color = if (sel) Color(0xFF1C0F00) else Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = noticeTitle,
+                                onValueChange = { if (it.length <= 60) noticeTitle = it },
+                                label = { Text("Title", color = MgmtTheme.GoldBright) },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MgmtTheme.GoldBright,
+                                    unfocusedBorderColor = MgmtTheme.Gold.copy(alpha = 0.4f),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("mgr_notice_title_input")
+                            )
+                            OutlinedTextField(
+                                value = noticeBody,
+                                onValueChange = { if (it.length <= 240) noticeBody = it },
+                                label = { Text("Message", color = MgmtTheme.GoldBright) },
+                                maxLines = 3,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MgmtTheme.GoldBright,
+                                    unfocusedBorderColor = MgmtTheme.Gold.copy(alpha = 0.4f),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("mgr_notice_body_input")
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val t = noticeTitle.trim()
+                                val b = noticeBody.trim()
+                                if (t.isNotEmpty() && b.isNotEmpty()) {
+                                    onSendManagerNotice(t, b, selectedCountry) {
+                                        showCountryNoticeDialog = false
+                                    }
+                                } else {
+                                    onShowMessage("Enter both title and message.")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MgmtTheme.Gold),
+                            modifier = Modifier.height(48.dp).testTag("mgr_notice_send_button")
+                        ) {
+                            Text("Send Notice", color = Color(0xFF1C0F00), fontWeight = FontWeight.ExtraBold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCountryNoticeDialog = false }) {
+                            Text("Cancel", color = Color.White.copy(alpha = 0.7f))
+                        }
+                    }
+                )
+            }
 
             // Multi-Role Panel Switcher Strip (separate panels open directly on this ID!)
             if (activeIdentityPanels.size > 1 || canManageMultiRoles) {

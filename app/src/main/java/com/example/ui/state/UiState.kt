@@ -35,4 +35,7 @@ enum class ProfileSubScreen {
     GAMES_HUB,
     MUSIC_LIBRARY,
     FACE_VERIFY,
+    COIN_TRADING,
+    COIN_SELLER_WITHDRAWAL,
+    PRIVACY_CENTER,
 }
